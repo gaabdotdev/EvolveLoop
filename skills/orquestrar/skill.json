@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0.0",
+  "id": "orquestrar",
+  "name": "orquestrar",
+  "version": "1.0.0",
+  "description": "Agente autónomo de ciclo fechado: Execution Engine default (standard|sensitive), budget numérico (max_spawns), routing qualitativo de modelo, SSOT, PDA com papéis plan|exec|gate|explore|critic|librarian, GATE_BUNDLE herdado em toda a árvore, outer loop (partial|plan_reset|full_ground), Policy Engine (risk_tier/topology/budget/require), Evidence Bus (JSON em evidence_dir), critic adversarial, librarian via hook de fila (promote-queue; sem write cego em wiki/), matriz continuar|corrigir|replanear. Use quando invocar /evolve, orquestração multi-agente por etapa, sub-subagentes, ou fluxo completo de feature. HARD-GATE Wiki: knowledge-grounding-gate.md. GATE_BUNDLE: gate-bundle.md. Papéis: pda-roles.md. Outer loop: outer-loop.md. Policy Engine: policy-engine.md. Evidence Bus: evidence-bus.md. Model routing: model-routing.md. Imagem → image-attachment-gate.md. Não use para skill isolada sem ciclo.",
+  "entrypoint": "SKILL.md",
+  "triggers": [
+    "/orquestrar"
+  ],
+  "role": "plan",
+  "required_capabilities": [
+    "filesystem.read"
+  ],
+  "tools_allowlist": [
+    "read_file"
+  ],
+  "dependencies": [],
+  "inputs": [
+    {
+      "name": "task_description",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "description": "Artifact or report produced by skill"
+    }
+  ],
+  "references": [
+    "references/ARCHITECTURAL-PRINCIPLES.md",
+    "references/contracts",
+    "references/dev-intelligence.md",
+    "references/ecosystem-v2.md",
+    "references/evidence-bus.md",
+    "references/gate-bundle.md",
+    "references/graphify-skill-gate.md",
+    "references/grill-me-gate.md",
+    "references/image-attachment-gate.md",
+    "references/knowledge-grounding-gate.md",
+    "references/model-routing.md",
+    "references/outer-loop.md",
+    "references/pda-roles.md",
+    "references/policy-engine.md",
+    "references/specs",
+    "references/templates"
+  ],
+  "templates": [],
+  "scripts": [],
+  "evals": [
+    "evals/evals-v2.json",
+    "evals/evals-v24.json",
+    "evals/evals-v25-blind.json",
+    "evals/evals-v26-blind.json",
+    "evals/evals-v27-devintel.json"
+  ],
+  "compatibility": {
+    "cursor": true,
+    "claude_code": true,
+    "native": true,
+    "antigravity": true
+  },
+  "security": {
+    "risk_level": "low",
+    "requires_approval": false
+  }
+}

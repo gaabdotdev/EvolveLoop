@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0.0",
+  "id": "documentation",
+  "name": "documentation",
+  "version": "1.0.0",
+  "description": "Documentarian (Fase 6 /documentar): Master README, Mermaid, consolidação de `.agent_history.md`, DX/API docs. Use após PO OK e segurança sem bloqueio, ou quando pedirem README/docs/onboarding/arquitectura escrita. Não use para implementar produto, aceite PO (po-review), security, testes, nem Code Reviewer.",
+  "entrypoint": "SKILL.md",
+  "triggers": [
+    "/documentation"
+  ],
+  "role": "librarian",
+  "required_capabilities": [
+    "filesystem.read",
+    "filesystem.write"
+  ],
+  "tools_allowlist": [
+    "read_file",
+    "write_file"
+  ],
+  "dependencies": [],
+  "inputs": [
+    {
+      "name": "task_description",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "description": "Artifact or report produced by skill"
+    }
+  ],
+  "references": [],
+  "templates": [],
+  "scripts": [],
+  "evals": [
+    "evals/evals.json"
+  ],
+  "compatibility": {
+    "cursor": true,
+    "claude_code": true,
+    "native": true,
+    "antigravity": true
+  },
+  "security": {
+    "risk_level": "low",
+    "requires_approval": false
+  }
+}

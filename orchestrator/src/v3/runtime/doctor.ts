@@ -1,5 +1,6 @@
 /**
  * evolve runtime doctor — capability checks with PASS|WARNING|FAIL|BLOCKED|UNAVAILABLE.
+ * V5.1 M02 — also attaches EnvironmentDoctorReport (core vs optional; no agent invoke).
  */
 
 import { existsSync, readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -13,6 +14,7 @@ import { ipcSocketPath, ipcCall, ensureIpcToken } from "../coordinator/ipc.js";
 import { resolveV3DataPaths } from "../paths.js";
 import { agentWorkspaceProfile } from "../security/profiles.js";
 import { probeAllHarnessClis } from "../adapters/drivers/cli-probe.js";
+import { buildEnvironmentDoctorReport } from "../environment/index.js";
 
 export type DoctorStatus = "PASS" | "WARNING" | "FAIL" | "BLOCKED" | "UNAVAILABLE";
 
@@ -28,9 +30,9 @@ async function checkSandboxLive(): Promise<DoctorCheck> {
   if (!bwrap) {
     return {
       id: "sandbox_bubblewrap",
-      status: "FAIL",
-      detail: "bwrap not on PATH — required for Linux OS sandbox",
-      required: true,
+      status: "UNAVAILABLE",
+      detail: "bwrap not on PATH — optional for Core; required for secure OS sandbox capability",
+      required: false,
     };
   }
   const ws = mkdtempSync(join(tmpdir(), "el-doctor-sb-"));
@@ -46,7 +48,7 @@ async function checkSandboxLive(): Promise<DoctorCheck> {
         id: "sandbox_bubblewrap",
         status: "FAIL",
         detail: `blocked:${res.block_reason}`,
-        required: true,
+        required: false,
       };
     }
     if (res.exit_code !== 0 || !res.stdout.includes("pong")) {
@@ -54,14 +56,14 @@ async function checkSandboxLive(): Promise<DoctorCheck> {
         id: "sandbox_bubblewrap",
         status: "FAIL",
         detail: `exec_failed exit=${res.exit_code}`,
-        required: true,
+        required: false,
       };
     }
     return {
       id: "sandbox_bubblewrap",
       status: "PASS",
       detail: "live bwrap exec OK",
-      required: true,
+      required: false,
     };
   } finally {
     rmSync(ws, { recursive: true, force: true });
@@ -73,6 +75,8 @@ export async function runtimeDoctor(dataDir: string): Promise<{
   checked_at: string;
   checks: DoctorCheck[];
   summary: { pass: number; fail: number; warning: number; blocked: number; unavailable: number };
+  /** V5.1 M02 — structured capability matrix (core vs optional). */
+  environment: ReturnType<typeof buildEnvironmentDoctorReport>;
   raw: Record<string, unknown>;
 }> {
   const paths = resolveV3DataPaths(dataDir);
@@ -81,8 +85,8 @@ export async function runtimeDoctor(dataDir: string): Promise<{
   checks.push({
     id: "platform_linux",
     status: process.platform === "linux" ? "PASS" : "UNAVAILABLE",
-    detail: process.platform,
-    required: true,
+    detail: `${process.platform} — Linux required only for bwrap OS sandbox (Core OK elsewhere)`,
+    required: false,
   });
 
   checks.push(await checkSandboxLive());
@@ -151,44 +155,26 @@ export async function runtimeDoctor(dataDir: string): Promise<{
     });
   }
 
-  // Auth status without revealing secrets
-  const claudeAuth = spawnSync("claude", ["auth", "status"], { encoding: "utf-8", timeout: 5000 });
-  let claudeLoggedIn = false;
-  try {
-    const j = JSON.parse(claudeAuth.stdout || "{}") as { loggedIn?: boolean };
-    claudeLoggedIn = j.loggedIn === true;
-  } catch {
-    claudeLoggedIn = false;
-  }
-  checks.push({
-    id: "harness_claude_auth",
-    status: claudeLoggedIn ? "PASS" : "BLOCKED",
-    detail: claudeLoggedIn ? "logged_in" : "not_logged_in — run claude /login for Gate H real LLM",
-    required: false,
-  });
-
-  // cursor-agent session auth (preferred) OR CURSOR_API_KEY — either enables Gate H
-  const agentStatus = spawnSync("agent", ["status"], { encoding: "utf-8", timeout: 8000 });
-  const agentLoggedIn =
-    agentStatus.status === 0 &&
-    /logged in as/i.test(agentStatus.stdout || agentStatus.stderr || "");
+  // M02: do NOT invoke agent CLIs (auth status). Presence/env pointers only.
   const cursorApiKeySet = !!process.env.CURSOR_API_KEY;
   checks.push({
+    id: "harness_claude_auth",
+    status: "UNAVAILABLE",
+    detail: "auth status not probed (M02: discovery must not invoke agents) — run claude auth status manually if needed",
+    required: false,
+  });
+  checks.push({
     id: "harness_cursor_agent_session",
-    status: agentLoggedIn ? "PASS" : "BLOCKED",
-    detail: agentLoggedIn
-      ? "agent status reports logged-in session (email redacted)"
-      : "agent session not logged in — run agent login",
+    status: "UNAVAILABLE",
+    detail: "session auth not probed (M02: no agent invoke) — run agent status manually if needed",
     required: false,
   });
   checks.push({
     id: "harness_cursor_api_key",
-    status: cursorApiKeySet ? "PASS" : agentLoggedIn ? "PASS" : "BLOCKED",
+    status: cursorApiKeySet ? "PASS" : "BLOCKED",
     detail: cursorApiKeySet
       ? "CURSOR_API_KEY set (value redacted)"
-      : agentLoggedIn
-        ? "CURSOR_API_KEY unset but session auth present — Gate H eligible via agent login"
-        : "CURSOR_API_KEY unset and no agent session — agent real path blocked",
+      : "CURSOR_API_KEY unset — Cursor API path blocked until env set or manual session login",
     required: false,
   });
 
@@ -214,9 +200,12 @@ export async function runtimeDoctor(dataDir: string): Promise<{
   const gitOk = spawnSync("git", ["--version"], { encoding: "utf-8" });
   checks.push({
     id: "git",
-    status: gitOk.status === 0 ? "PASS" : "FAIL",
-    detail: (gitOk.stdout || gitOk.stderr || "").trim(),
-    required: true,
+    status: gitOk.status === 0 ? "PASS" : "UNAVAILABLE",
+    detail:
+      gitOk.status === 0
+        ? (gitOk.stdout || gitOk.stderr || "").trim()
+        : "git missing — only git-dependent capabilities affected (Core OK)",
+    required: false,
   });
 
   checks.push({
@@ -278,17 +267,24 @@ export async function runtimeDoctor(dataDir: string): Promise<{
     unavailable: checks.filter((c) => c.status === "UNAVAILABLE").length,
   };
 
+  const environment = buildEnvironmentDoctorReport({
+    workspace: dataDir,
+    dataDir: paths.root,
+  });
+
   return {
     kind: "RuntimeDoctorReport",
     checked_at: new Date().toISOString(),
     checks,
     summary,
+    environment,
     raw: {
       sandbox_status: new SandboxManager().status(),
       harness: harnessDoctor(),
       node: process.version,
       data_dir: paths.root,
       systemd_user_cli: which("systemctl") != null,
+      core_ok: environment.core.ok,
     },
   };
 }

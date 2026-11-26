@@ -1,33 +1,36 @@
 /**
- * Multiline Ink input with bracketed-paste + session history (↑/↓).
- * Paste of 15–50 lines stays in the buffer; Enter submits outside paste;
- * Shift+Enter / Alt+Enter inserts a newline.
+ * Multiline Ink input (Open Canvas — no borderStyle) with bracketed-paste,
+ * session history (↑/↓), Shift+Enter newline, and @file autocomplete.
  */
 
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import {
   applyMultilineInput,
   createMultilineInputState,
   type MultilineInputState,
 } from "./multiline-input-logic.js";
+import {
+  applyAtCompletion,
+  extractAtMentionQuery,
+  filterAtFiles,
+  scanWorkspaceFiles,
+} from "./useCommandInput.js";
 
 export interface MultilineInputProps {
   prompt?: string;
   value?: string;
   onChange?: (value: string) => void;
   onSubmit: (value: string) => void;
-  /** When false, ignore input (e.g. while a modal is focused). */
+  /** When false, ignore input and visually recede (Single Action Focus). */
   focus?: boolean;
   mask?: boolean;
   placeholder?: string;
-  /**
-   * Session prompt history (newest last). Navigable with ↑/↓ when the cursor
-   * is on the first/last line of the multiline buffer.
-   */
   history?: string[];
-  /** Visual block mode (dedicated Box with padding). */
+  /** Visual block mode (Open Canvas horizontal divider, zero border boxes). */
   block?: boolean;
+  /** Workspace root for `@` file autocomplete. */
+  workspace?: string;
   /** Called when value looks like `/…` for slash menu. */
   onSlashPrefix?: (value: string) => void;
 }
@@ -50,16 +53,29 @@ export function MultilineInput({
   placeholder = "",
   history = [],
   block = false,
+  workspace,
   onSlashPrefix,
 }: MultilineInputProps): React.ReactElement {
   const [internal, setInternal] = useState("");
   const logicRef = useRef<MultilineInputState>(createMultilineInputState(""));
   const value = controlled ?? internal;
 
-  // Keep pure-logic value in sync with controlled/external updates.
   if (logicRef.current.value !== value && controlled !== undefined) {
     logicRef.current = { ...logicRef.current, value };
   }
+
+  const workspaceFiles = useMemo(
+    () => (workspace ? scanWorkspaceFiles(workspace) : []),
+    [workspace],
+  );
+  const atQuery = useMemo(
+    () => (focus && !mask ? extractAtMentionQuery(value) : null),
+    [focus, mask, value],
+  );
+  const atMatches = useMemo(
+    () => (atQuery !== null ? filterAtFiles(workspaceFiles, atQuery, 5) : []),
+    [atQuery, workspaceFiles],
+  );
 
   const publish = (next: MultilineInputState) => {
     logicRef.current = next;
@@ -71,7 +87,11 @@ export function MultilineInput({
   useInput(
     (input, key) => {
       if (!focus) return;
-      // Prefer live buffer value (controlled parent may own it).
+      if (key.tab && atMatches.length > 0) {
+        const completed = applyAtCompletion(value, atMatches[0]!);
+        publish({ ...logicRef.current, value: completed });
+        return;
+      }
       const base: MultilineInputState = {
         ...logicRef.current,
         value: controlled !== undefined ? value : logicRef.current.value,
@@ -97,8 +117,19 @@ export function MultilineInput({
 
   const body = (
     <Box flexDirection="column">
-      <Text>
-        <Text color="cyan">{prompt}</Text>
+      {atMatches.length > 0 ? (
+        <Box flexDirection="column" marginBottom={0}>
+          {atMatches.map((f, i) => (
+            <Text key={`at-${f}`} color={i === 0 ? "#22C55E" : "#71717A"}>
+              {i === 0 ? "  ▸ @" : "    @"}
+              {f}
+              {i === 0 ? " (Tab)" : ""}
+            </Text>
+          ))}
+        </Box>
+      ) : null}
+      <Text dimColor={!focus}>
+        <Text color={focus ? "#22C55E" : "#71717A"}>{prompt}</Text>
         {emptyPlaceholder ? (
           <Text dimColor>{placeholder}</Text>
         ) : (
@@ -107,7 +138,9 @@ export function MultilineInput({
         {focus ? <Text inverse> </Text> : null}
       </Text>
       {lines.slice(1).map((line, i) => (
-        <Text key={`ml-${i}`}>{line || " "}</Text>
+        <Text key={`ml-${i}`} dimColor={!focus}>
+          {line || " "}
+        </Text>
       ))}
     </Box>
   );
@@ -115,14 +148,8 @@ export function MultilineInput({
   if (!block) return body;
 
   return (
-    <Box
-      flexDirection="column"
-      borderStyle="single"
-      borderColor="gray"
-      paddingX={2}
-      paddingY={1}
-      marginTop={1}
-    >
+    <Box flexDirection="column" marginTop={0} paddingX={1}>
+      <Text color="#27272A">{"─".repeat(48)}</Text>
       {body}
     </Box>
   );

@@ -109,8 +109,8 @@ export function ProviderSetup({
   };
 
   return (
-    <Box flexDirection="column" borderStyle="round" paddingX={2} paddingY={1} marginBottom={1}>
-      <Text bold>Provider readiness</Text>
+    <Box flexDirection="column" paddingLeft={1} marginBottom={1}>
+      <Text bold color="#FAFAFA">├─ Provider readiness</Text>
       <Text dimColor>
         FreeLLMAPI precisa de chave e não há outro provider pronto para o Orchestrator.
       </Text>

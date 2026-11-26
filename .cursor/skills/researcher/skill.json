@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "id": "researcher",
+  "name": "researcher",
+  "version": "1.0.0",
+  "description": "Pesquisa externa MegaBrain: fontes citáveis, source_policy, anti-alucinação. Use quando /pesquisar, /research, papers, docs oficiais externas, scrape/web, comparar vendors, ou fact-check com URL. Não use para grounding canónico (wiki /wiki), promote episódico (wiki-mem /mem), coding de produto, nem debug de falhas de agente (failure-analyst). Researcher ≠ Knowledge.",
+  "entrypoint": "SKILL.md",
+  "triggers": [
+    "/researcher"
+  ],
+  "role": "explore",
+  "required_capabilities": [
+    "filesystem.read"
+  ],
+  "tools_allowlist": [
+    "read_file"
+  ],
+  "dependencies": [],
+  "inputs": [
+    {
+      "name": "task_description",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "description": "Artifact or report produced by skill"
+    }
+  ],
+  "references": [],
+  "templates": [],
+  "scripts": [],
+  "evals": [
+    "evals/evals.json"
+  ],
+  "compatibility": {
+    "cursor": true,
+    "claude_code": true,
+    "native": true,
+    "antigravity": true
+  },
+  "security": {
+    "risk_level": "low",
+    "requires_approval": false
+  }
+}

@@ -64,6 +64,11 @@ export class ProcessSessionStore {
     return JSON.parse(readFileSync(path, "utf-8")) as ProcessSessionRecord[];
   }
 
+  /** Lookup by session id within a work; undefined if missing. */
+  get(workId: string, sessionId: string): ProcessSessionRecord | undefined {
+    return this.load(workId).find((s) => s.session_id === sessionId);
+  }
+
   private save(workId: string, sessions: ProcessSessionRecord[]): void {
     const path = this.pathFor(workId);
     const tmp = `${path}.${process.pid}.tmp`;

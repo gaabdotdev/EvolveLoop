@@ -233,9 +233,14 @@ export class FreeLLMAPIModelProvider implements ModelProvider {
     };
     if (key) headers.authorization = `Bearer ${key}`;
 
+    const envTimeout = Number(process.env.EVOLVELOOP_LLM_TIMEOUT_MS);
+    const timeoutMs =
+      req.timeout_ms ??
+      this.opts?.timeoutMs ??
+      (Number.isFinite(envTimeout) && envTimeout >= 1_000 ? envTimeout : 180_000);
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), req.timeout_ms ?? this.opts?.timeoutMs ?? 60_000);
+      const t = setTimeout(() => ctrl.abort(), timeoutMs);
       const res = await this.fetchFn()(`${base_url}/chat/completions`, {
         method: "POST",
         headers,
@@ -336,7 +341,9 @@ export class FreeLLMAPIModelProvider implements ModelProvider {
         provider_id: this.provider_id,
         status: "failed",
         code: isTimeout ? "TIMEOUT_MID_STREAM" : "UNREACHABLE",
-        message: isTimeout ? `timeout mid-stream: ${msg}` : msg,
+        message: isTimeout
+          ? `${this.provider_id} (${model_requested}) em ${base_url} excedeu timeout de ${timeoutMs}ms: ${msg}`
+          : msg,
         model: model_requested,
         latency_ms: Date.now() - started,
         cost_provenance: "UNAVAILABLE",

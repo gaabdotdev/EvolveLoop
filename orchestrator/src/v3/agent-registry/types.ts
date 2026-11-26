@@ -77,6 +77,16 @@ export interface AgentRecord {
     duration_ms?: number;
   };
   permissions: DelegationContract["permissions"];
+  /**
+   * V5.1 M01 — origin of each granted permission flag (final set).
+   * Keys mirror permissions; values explain why the flag is true/false.
+   */
+  permission_origins?: Partial<
+    Record<
+      keyof DelegationContract["permissions"],
+      "config" | "user" | "policy" | "delegation" | "default_restrictive"
+    >
+  >;
   delegation_id?: string;
   lease_expires_at?: string;
   created_at: string;

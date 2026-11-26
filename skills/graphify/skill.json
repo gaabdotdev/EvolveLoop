@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0.0",
+  "id": "graphify",
+  "name": "graphify",
+  "version": "1.0.0",
+  "description": "Wrapper EvolveLoop da skill Graphify pinada. O agente executa este ficheiro. Autoriza só AST local ou query com budget. Recusa o Step 1 e a Part B do upstream. Não liga EVOLVELOOP_GRAPHIFY.",
+  "entrypoint": "SKILL.md",
+  "triggers": [
+    "/graphify"
+  ],
+  "role": "explore",
+  "required_capabilities": [
+    "filesystem.read"
+  ],
+  "tools_allowlist": [
+    "read_file"
+  ],
+  "dependencies": [],
+  "inputs": [
+    {
+      "name": "task_description",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "description": "Artifact or report produced by skill"
+    }
+  ],
+  "references": [],
+  "templates": [],
+  "scripts": [],
+  "evals": [],
+  "compatibility": {
+    "cursor": true,
+    "claude_code": true,
+    "native": true,
+    "antigravity": true
+  },
+  "security": {
+    "risk_level": "low",
+    "requires_approval": false
+  }
+}

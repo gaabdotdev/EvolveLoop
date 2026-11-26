@@ -20,7 +20,7 @@ describe("V3.3 consent + ownership (auto_swap)", () => {
 
   beforeEach(async () => {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), "v33c-"));
-    delete process.env.EVOLVELOOP_HARNESS_CONSENT;
+    process.env.EVOLVELOOP_HARNESS_CONSENT = "false";
     const paths = resolveV3DataPaths(tmp);
     new GoalContractStore(paths.goalContractsDir).create({
       goal_contract_id: "gc-c",
@@ -28,9 +28,9 @@ describe("V3.3 consent + ownership (auto_swap)", () => {
       criteria: [
         {
           id: "c1",
-          description: "ok",
+          description: "Auto-swap requires explicit harness consent and preserves ownership",
           mandatory: true,
-          verification: [{ id: "v1", kind: "test", description: "t" }],
+          verification: [{ id: "v1", kind: "test", description: "Verify consent and ownership unit test passes" }],
           evidence_required: ["e1"],
         },
       ],
@@ -55,7 +55,7 @@ describe("V3.3 consent + ownership (auto_swap)", () => {
   });
 
   it("without consent, provider_mode=real still does not spawn (dry-run or blocked)", async () => {
-    delete process.env.EVOLVELOOP_HARNESS_CONSENT;
+    process.env.EVOLVELOOP_HARNESS_CONSENT = "false";
     const paths = resolveV3DataPaths(tmp);
     const driver = getAdapterDriver("claude-code");
     const result = await driver.invoke(paths, {

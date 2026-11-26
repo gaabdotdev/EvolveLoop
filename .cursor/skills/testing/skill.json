@@ -1,0 +1,57 @@
+{
+  "schema_version": "1.0.0",
+  "id": "testing",
+  "name": "testing",
+  "version": "1.0.0",
+  "description": "Gate de validação técnica (capability testing): detecta runner de testes no repo, executa suite scoped ao brief, analisa falhas, aplica correcções mínimas in-scope, re-executa e emite veredito VERDE|VERMELHO|SUBSTITUTO com evidence JSON para o Execution Engine. Use quando o orquestrador invocar /testes, Fase 3, após implementação backend/frontend, reproduzir falha de CI, validar DoD técnico antes de security ou PO, ou pedir correr testes com relatório estruturado. Produz test-report + telemetry/evidence/*.json. Não use para aceite de produto (po-review), auditoria de segurança (security), implementar features (backend/frontend), nem planeamento (planner). Não emita OK de release — isso é Fase 5. Não é Code Reviewer nem Validator (`validator`). Code Reviewer ≠ este gate.",
+  "entrypoint": "SKILL.md",
+  "triggers": [
+    "/testing"
+  ],
+  "role": "gate",
+  "required_capabilities": [
+    "filesystem.read",
+    "shell.exec",
+    "filesystem.write"
+  ],
+  "tools_allowlist": [
+    "read_file",
+    "run_command",
+    "write_file"
+  ],
+  "dependencies": [],
+  "inputs": [
+    {
+      "name": "task_description",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "description": "Artifact or report produced by skill"
+    }
+  ],
+  "references": [
+    "references/correction-loop.md",
+    "references/detection.md",
+    "references/evidence-schema.md"
+  ],
+  "templates": [
+    "templates/test-report.md"
+  ],
+  "scripts": [],
+  "evals": [
+    "evals/evals.json"
+  ],
+  "compatibility": {
+    "cursor": true,
+    "claude_code": true,
+    "native": true,
+    "antigravity": true
+  },
+  "security": {
+    "risk_level": "medium",
+    "requires_approval": false
+  }
+}

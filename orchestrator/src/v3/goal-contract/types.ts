@@ -46,6 +46,13 @@ export interface AcceptanceCriterion {
   state: CriterionState;
   evidence_ids: string[];
   updated_at: string;
+  /**
+   * V5.1 M01 — provenance of the criterion.
+   * placeholder / unapproved suggested must not unlock TRUE_FULL_PASS.
+   */
+  origin?: "user" | "suggested" | "placeholder" | "none" | "declared";
+  /** Required when origin=suggested before criterion may count toward PASS. */
+  approved?: boolean;
 }
 
 export interface GoalContract {

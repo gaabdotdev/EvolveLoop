@@ -88,6 +88,7 @@ import { WorkLockStore } from "../v3/locks/store.js";
 import type { LockScope } from "../v3/locks/types.js";
 import { planSubtreeRecovery, recoverSubtree } from "../v3/recovery/subtree.js";
 import type { RecoveryAction } from "../v3/recovery/subtree.js";
+import { diagnoseRecovery } from "../v3/persistence-min/index.js";
 import { WorktreeManager } from "../v3/worktrees/index.js";
 import { cancelWorkSlice } from "../v3/cancel/index.js";
 import { scheduleReadyTasks, listReadyTasks } from "../v3/parallel/index.js";
@@ -98,14 +99,17 @@ import {
   handleAgentsSurface,
   normalizeAgentsGroup,
 } from "./agents-surface.js";
+import {
+  handleSkillsSurface,
+  normalizeSkillsGroup,
+} from "./skills-surface.js";
+import { handleV51Surface } from "./v51-cli-surface.js";
 import { handleV35Command } from "./v35-commands.js";
 import { handleV36Command, V36_USAGE_GROUPS } from "./v36-commands.js";
 import { formatAdvancedHelp, formatJourneyHelp } from "./help-usage.js";
 import { handleConfigSurface } from "./config-surface.js";
 import { handleHistorySurface } from "./tui/task-history.js";
 import { handleDeliverySurface } from "./delivery-surface.js";
-import { handleWorkSurface } from "./work-surface.js";
-import { handleModeSurface } from "./mode-surface.js";
 import {
   getJourneyPause,
   resumeJourneyTask,
@@ -231,6 +235,7 @@ async function main() {
 
   let args = parseArgs(process.argv);
   args.group = normalizeAgentsGroup(args.group);
+  args.group = normalizeSkillsGroup(args.group);
   const integAlias = normalizeWorkspaceIntegrationGroup(args.group);
   args.group = integAlias.group;
   args = enrichArgsWithPositional(process.argv, args);
@@ -251,9 +256,9 @@ async function main() {
         return;
       }
     }
-    // V4.2 P0 — config prefs / validate
-    if (args.group === "config") {
-      const surface = handleConfigSurface(args, {
+    // V5.1 M04 — Skills Engine portable surface (list/inspect/validate/export/sync)
+    if (args.group === "skills") {
+      const surface = await handleSkillsSurface(args, {
         printJson: print,
         argv: process.argv,
       });
@@ -262,9 +267,18 @@ async function main() {
         return;
       }
     }
-    // V5-M07 — experience mode simple|advanced
-    if (args.group === "mode") {
-      const surface = handleModeSurface(args, {
+    // V5.1 M10 — V5.1 Product CLI surface (adapters/continuity/verify)
+    const v51Surface = await handleV51Surface(args, {
+      printJson: print,
+      argv: process.argv,
+    });
+    if (v51Surface.handled) {
+      if (v51Surface.exitCode != null) process.exitCode = v51Surface.exitCode;
+      return;
+    }
+    // V4.2 P0 — config prefs / validate
+    if (args.group === "config") {
+      const surface = handleConfigSurface(args, {
         printJson: print,
         argv: process.argv,
       });
@@ -311,17 +325,9 @@ async function main() {
       if (args["freellmapi-key"]) {
         credentials.push({ name: "FREELLMAPI_API_KEY", value: args["freellmapi-key"] });
       }
-      const handlesArg = (args["agent-handles"] ?? args.handles ?? "").toLowerCase();
-      const agent_handles_enabled =
-        handlesArg === "on" || handlesArg === "true"
-          ? true
-          : handlesArg === "off" || handlesArg === "false"
-            ? false
-            : undefined;
       const report = await runFirstRunSetup({
         workspace,
         non_interactive: true,
-        agent_handles_enabled,
         credentials: credentials.length ? credentials : undefined,
         limits: {
           max_parallel_tasks: args["max-parallel"]
@@ -749,15 +755,6 @@ async function main() {
     }
 
     if (args.group === "work") {
-      // V5-M02 — Persistent Work Runtime show|attempts (before legacy init|status)
-      const workSurface = handleWorkSurface(args, {
-        printJson: print,
-        argv: process.argv,
-      });
-      if (workSurface.handled) {
-        if (workSurface.exitCode != null) process.exitCode = workSurface.exitCode;
-        return;
-      }
       const paths = requireDataDir(args);
       const coordinator = new CoordinatorService(paths);
       if (args.command === "init") {
@@ -1621,8 +1618,19 @@ async function main() {
 
     if (args.group === "recovery") {
       const paths = requireDataDir(args);
+      // M08A — diagnostic recovery without Agent Runtime / parent agent.
+      if (args.command === "scan" || args.command === "diagnose") {
+        print(
+          diagnoseRecovery(paths, {
+            work_id: args["work-id"],
+          }),
+        );
+        return;
+      }
       if (!args["work-id"] || !args["parent-agent-id"]) {
-        console.error("Required: --work-id --parent-agent-id [--action orphan|cancel|adopt_under_master|handoff_then_orphan]");
+        console.error(
+          "Required: --work-id --parent-agent-id [--action orphan|cancel|adopt_under_master|handoff_then_orphan]  |  recovery scan|diagnose [--work-id]",
+        );
         process.exit(1);
       }
       if (args.command === "plan") {

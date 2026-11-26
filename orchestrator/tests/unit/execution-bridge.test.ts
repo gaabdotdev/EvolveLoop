@@ -27,9 +27,9 @@ describe("execution bridge", () => {
       criteria: [
         {
           id: "c1",
-          description: "ok",
+          description: "Execution bridge runs IR tasks and records verifiable tool outputs",
           mandatory: true,
-          verification: [{ id: "v1", kind: "test", description: "t" }],
+          verification: [{ id: "v1", kind: "test", description: "Verify execution bridge unit test passes" }],
           evidence_required: ["e1"],
         },
       ],

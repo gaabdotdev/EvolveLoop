@@ -69,8 +69,12 @@ function probeProviders(): string {
 }
 
 /** Probe host tools/providers for shell banner/footer. */
-export function probeHudEnvironment(workspace: string): HudProbeResult {
-  const sandbox: SandboxFooterStatus = isBwrapAvailable() ? "ON" : "UNAVAILABLE";
+export function probeHudEnvironment(
+  workspace: string,
+  opts?: { bwrapActive?: boolean },
+): HudProbeResult {
+  const sandbox: SandboxFooterStatus =
+    opts?.bwrapActive === false ? "OFF" : isBwrapAvailable() ? "ON" : "UNAVAILABLE";
   const git_branch = probeGitBranch(workspace);
   const providers = probeProviders();
   const tokens = loadHonestTokenTelemetry(workspace);

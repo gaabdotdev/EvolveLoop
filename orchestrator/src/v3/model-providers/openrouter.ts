@@ -118,9 +118,13 @@ export class OpenRouterModelProvider implements ModelProvider {
     const key = apiKey()!;
     const model = req.model || health.model || defaultModel();
     const started = Date.now();
+    const envTimeout = Number(process.env.EVOLVELOOP_LLM_TIMEOUT_MS);
+    const timeoutMs =
+      req.timeout_ms ??
+      (Number.isFinite(envTimeout) && envTimeout >= 1_000 ? envTimeout : 180_000);
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), req.timeout_ms ?? 60_000);
+      const t = setTimeout(() => ctrl.abort(), timeoutMs);
       const res = await fetch(`${health.base_url}/chat/completions`, {
         method: "POST",
         headers: {
@@ -169,12 +173,20 @@ export class OpenRouterModelProvider implements ModelProvider {
         limitations: health.limitations,
       };
     } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const isTimeout =
+        name === "AbortError" ||
+        name === "TimeoutError" ||
+        /aborted|timeout/i.test(rawMsg);
       return {
         kind: "ModelInvokeResult",
         provider_id: this.provider_id,
         status: "failed",
-        code: "INVOKE_ERROR",
-        message: err instanceof Error ? err.message : String(err),
+        code: isTimeout ? "TIMEOUT" : "INVOKE_ERROR",
+        message: isTimeout
+          ? `${this.provider_id} (${model}) em ${health.base_url} excedeu timeout de ${timeoutMs}ms`
+          : rawMsg,
         model,
         latency_ms: Date.now() - started,
         cost_provenance: "UNAVAILABLE",

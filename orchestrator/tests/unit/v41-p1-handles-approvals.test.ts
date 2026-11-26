@@ -319,12 +319,24 @@ describe("agents alias + list human", () => {
 
   it("list human works without crashing when empty", () => {
     const tmp = mkdtempSync(join(tmpdir(), "el-agents-list-"));
+    const prevHandles = process.env.EVOLVELOOP_AGENT_HANDLES;
+    const prevProfile = process.env.EVOLVELOOP_PROFILE_PATH;
+    const prevLegacy = process.env.MEGABRAIN_PROFILE_PATH;
+    delete process.env.EVOLVELOOP_AGENT_HANDLES;
+    delete process.env.EVOLVELOOP_PROFILE_PATH;
+    delete process.env.MEGABRAIN_PROFILE_PATH;
     try {
       const paths = resolveV3DataPaths(tmp);
-      const human = formatAgentsListHuman(paths);
+      const human = formatAgentsListHuman(paths, { workspace: tmp });
       expect(human.handles_enabled).toBe(false);
       expect(human.lines.join("\n")).toMatch(/Handles: OFF/);
     } finally {
+      if (prevHandles === undefined) delete process.env.EVOLVELOOP_AGENT_HANDLES;
+      else process.env.EVOLVELOOP_AGENT_HANDLES = prevHandles;
+      if (prevProfile === undefined) delete process.env.EVOLVELOOP_PROFILE_PATH;
+      else process.env.EVOLVELOOP_PROFILE_PATH = prevProfile;
+      if (prevLegacy === undefined) delete process.env.MEGABRAIN_PROFILE_PATH;
+      else process.env.MEGABRAIN_PROFILE_PATH = prevLegacy;
       rmSync(tmp, { recursive: true, force: true });
     }
   });

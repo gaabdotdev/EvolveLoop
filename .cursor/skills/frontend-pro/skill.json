@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0.0",
+  "id": "frontend-pro",
+  "name": "frontend-pro",
+  "version": "1.0.0",
+  "description": "Frontend especializado (PDA exec + gate visual): Build, Review, Vision, Fix, Audit com design system pesquisável, boot sequence, matriz multi-viewport, Puppeteer/ agent-browser, anti-slop e delegação obrigatória a image-to-code com imagem anexada. Use quando /frontend-pro, UI web (landing, dashboard, SaaS), componentes, tokens, review visual com evidência, mockup anexado. Não use para backend/API (backend), schema (database), CI/deploy (devops), E2E suite gate (testing), planeamento (planner), aceite PO (po-review), security gate (security), nem documentação (documentation). KEEP specialized — não fundir com Universal Developer.",
+  "entrypoint": "SKILL.md",
+  "triggers": [
+    "/frontend-pro"
+  ],
+  "role": "exec",
+  "required_capabilities": [
+    "filesystem.read",
+    "shell.exec",
+    "filesystem.write"
+  ],
+  "tools_allowlist": [
+    "read_file",
+    "run_command",
+    "write_file"
+  ],
+  "dependencies": [],
+  "inputs": [
+    {
+      "name": "task_description",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "description": "Artifact or report produced by skill"
+    }
+  ],
+  "references": [
+    "references/anti-slop.md",
+    "references/boot-sequence.md",
+    "references/browser-tools.md",
+    "references/modes.md",
+    "references/visual-analysis.md",
+    "references/visual-qa.md"
+  ],
+  "templates": [
+    "templates/audit-report.md",
+    "templates/design-plan.md",
+    "templates/fix-list.md",
+    "templates/visual-review-report.md"
+  ],
+  "scripts": [
+    "scripts/core.py",
+    "scripts/design_system.py",
+    "scripts/search.py"
+  ],
+  "evals": [
+    "evals/evals-v1.json",
+    "evals/evals.json",
+    "evals/trigger-eval-set.json"
+  ],
+  "compatibility": {
+    "cursor": true,
+    "claude_code": true,
+    "native": true,
+    "antigravity": true
+  },
+  "security": {
+    "risk_level": "low",
+    "requires_approval": false
+  }
+}

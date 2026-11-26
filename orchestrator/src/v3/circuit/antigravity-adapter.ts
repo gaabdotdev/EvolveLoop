@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { probeHarnessCli } from "../adapters/drivers/cli-probe.js";
 import {
+  classifyExecutionDiagnostic,
   defaultExecutionRunner,
   type ExecutionRunner,
   type ExecutionRunnerResult,
@@ -78,6 +79,18 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
             : runner.status === "blocked"
               ? "blocked"
               : "failed";
+    const diagnostic =
+      runner.diagnostic ??
+      (status === "failed" || status === "timeout" || status === "blocked"
+        ? classifyExecutionDiagnostic({
+            status: runner.status,
+            code: runner.code,
+            exit_code: runner.exit_code,
+            signal: runner.signal,
+            stdout: runner.stdout,
+            stderr: runner.stderr,
+          })
+        : undefined);
     return {
       kind: "NormalizedAdapterResult",
       adapter_id: this.adapter_id,
@@ -96,11 +109,26 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
       cost_provenance: "UNAVAILABLE",
       limitations: [...runner.limitations, "token_usage_not_reported_by_cli"],
       raw_runner: runner,
+      diagnostic,
+      invocation: runner.invocation,
       ...meta,
     };
   }
 
+  async dryRun(req: AdapterInvokeRequest): Promise<NormalizedAdapterResult> {
+    const runnerResult = await this.runner.run({
+      argv: ["agy", "--workspace", req.workspace_path],
+      cwd: req.workspace_path,
+      workspace_root: req.workspace_path,
+      dry_run: true,
+    });
+    return this.normalizeResult(runnerResult);
+  }
+
   async invoke(req: AdapterInvokeRequest): Promise<NormalizedAdapterResult> {
+    if (req.dry_run) {
+      return this.dryRun(req);
+    }
     const health = await this.healthCheck();
     if (!health.ok || !health.cli_path) {
       return {

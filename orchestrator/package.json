@@ -20,6 +20,20 @@
     "test:v1-gate-tok": "bash ../scripts/v1-gate-tok.sh",
     "test:watch": "vitest",
     "test:unit": "bash ../scripts/ensure-baseline-tokenizer.sh && vitest run tests/unit",
+    "test:m01": "vitest run tests/unit/v51-m01-stabilization.test.ts tests/unit/agent-registry.test.ts tests/unit/adapter-drivers.test.ts",
+    "test:m02": "vitest run tests/unit/v51-m02-environment.test.ts",
+    "test:m03": "vitest run tests/unit/v51-m03-contracts-scheduler.test.ts",
+    "test:m04": "vitest run tests/unit/v51-m04-skills-engine.test.ts",
+    "test:m05": "vitest run tests/unit/v51-m05-agent-runtime.test.ts",
+    "test:m06": "vitest run tests/unit/v51-m06-tool-broker-mcp.test.ts",
+    "test:m07": "vitest run tests/unit/v51-m07-external-adapters.test.ts",
+    "test:m08a": "vitest run tests/unit/v51-m08a-persistence-min.test.ts",
+    "test:m08b": "vitest run tests/unit/v51-m08b-continuity-handoff.test.ts",
+    "test:m09a": "vitest run tests/unit/v51-m09a-governance-foundation.test.ts",
+    "test:m09b": "vitest run tests/unit/v51-m09b-governance-complete.test.ts",
+    "test:m10": "vitest run tests/unit/v51-m10-cli-surface.test.ts",
+    "test:m11": "vitest run tests/integration/v51-m11-release-gates.test.ts",
+    "test:m12": "vitest run tests/integration/v51-m12-self-hosting.test.ts",
     "test:integration": "vitest run tests/integration",
     "test:evals": "vitest run tests/evals",
     "run-engine": "node dist/cli/run-engine.js",
@@ -42,7 +56,7 @@
     "vitest": "^2.1.0",
     "yaml": "^2.6.0"
   },
-  "engines": {
+    "engines": {
     "node": ">=22.5.0"
   },
   "dependencies": {

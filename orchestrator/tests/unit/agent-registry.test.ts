@@ -78,6 +78,74 @@ describe("AgentRegistryStore", () => {
     ).toThrow(AgentRegistryError);
   });
 
+  it("blocks permission escalation via delegation.permissions merge (V5.1 M01-B)", () => {
+    store.create("w-esc");
+    store.register({
+      agent_id: "master-esc",
+      role: "master",
+      work_id: "w-esc",
+      permissions: { allowWrite: true, allowSpawn: true },
+    });
+    store.activate("w-esc", "master-esc");
+
+    expect(() =>
+      store.register({
+        agent_id: "worker-esc",
+        role: "worker",
+        work_id: "w-esc",
+        parent_agent_id: "master-esc",
+        task_id: "t-esc",
+        // Fragment that alone ⊆ parent — must not unlock shell via merge
+        permissions: { allowWrite: true },
+        delegation: {
+          delegation_id: "dlg-esc",
+          role: "worker",
+          objective: "escalate",
+          scope: [],
+          out_of_scope: [],
+          task_id: "t-esc",
+          authorized_inputs: [],
+          deliverables: [],
+          criteria_ids: [],
+          permissions: { allowShell: true },
+          budget: {},
+          expected_evidence: [],
+          termination_condition: "x",
+        },
+      }),
+    ).toThrow(AgentRegistryError);
+
+    try {
+      store.register({
+        agent_id: "worker-esc-2",
+        role: "worker",
+        work_id: "w-esc",
+        parent_agent_id: "master-esc",
+        task_id: "t-esc-2",
+        permissions: {},
+        delegation: {
+          delegation_id: "dlg-esc-2",
+          role: "worker",
+          objective: "escalate-empty-base",
+          scope: [],
+          out_of_scope: [],
+          task_id: "t-esc-2",
+          authorized_inputs: [],
+          deliverables: [],
+          criteria_ids: [],
+          permissions: { allowNetwork: true },
+          budget: {},
+          expected_evidence: [],
+          termination_condition: "x",
+        },
+      });
+      expect.unreachable("expected PERMISSION_ESCALATION");
+    } catch (err) {
+      expect(err).toBeInstanceOf(AgentRegistryError);
+      expect((err as AgentRegistryError).code).toBe("PERMISSION_ESCALATION");
+    }
+  });
+
   it("marks stale on expired lease and reconciles orphans on parent failure", () => {
     store.create("w2");
     store.register({

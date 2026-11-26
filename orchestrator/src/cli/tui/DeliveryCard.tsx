@@ -22,6 +22,10 @@ export interface DeliveryCardProps {
   verification?: { command: string; exit_code: number };
   tokens_mso?: number;
   tokens_workers?: number;
+  executor_id?: string;
+  executor_kind?: string;
+  diagnostic_reason?: string;
+  diagnostic_detail?: string;
   onNewTask: () => void;
   onQuit: () => void;
   focus?: boolean;
@@ -58,6 +62,10 @@ export function DeliveryCard({
   verification,
   tokens_mso,
   tokens_workers,
+  executor_id,
+  executor_kind,
+  diagnostic_reason,
+  diagnostic_detail,
   onNewTask,
   onQuit,
   focus = true,
@@ -71,6 +79,10 @@ export function DeliveryCard({
     verification,
     tokens_mso,
     tokens_workers,
+    executor_id,
+    executor_kind,
+    diagnostic_reason,
+    diagnostic_detail,
   });
   const statusColor = deliveryStatusColor(status);
   const pad = narrowCardPadding(narrow);
@@ -106,6 +118,15 @@ export function DeliveryCard({
       </Text>
       <Text dimColor>{view.process_outcome_line}</Text>
       <Text dimColor>{view.objective_validated_line}</Text>
+      {view.executor_line ? <Text>{view.executor_line}</Text> : null}
+      {view.reason_line ? <Text color={statusColor}>{view.reason_line}</Text> : null}
+      {view.detail_lines
+        ? view.detail_lines.map((l, i) => (
+            <Text key={`dt-${i}`} dimColor>
+              {l}
+            </Text>
+          ))
+        : null}
       <Box flexDirection="column" marginTop={1}>
         <Text dimColor>Arquivos alterados</Text>
         {view.diff_stat.split("\n").map((l, i) => (

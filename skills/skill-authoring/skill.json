@@ -1,0 +1,56 @@
+{
+  "schema_version": "1.0.0",
+  "id": "skill-authoring",
+  "name": "skill-authoring",
+  "version": "1.0.0",
+  "description": "Fábrica de skills + papel Evaluator (eval-authoring): ciclo de evals, runners isolados, assertions, trigger optimization. Use quando /skill-authoring, criar ou melhorar SKILL.md, pedir evals/benchmark/triggering. Não use para gates de feature (testing, validator, po-review, code-reviewer), packages de agente (agent-authoring), nem Observer/telemetria de runtime. Built-in create-skill para fundamentos de estrutura.",
+  "entrypoint": "SKILL.md",
+  "triggers": [
+    "/skill-authoring"
+  ],
+  "role": "exec",
+  "required_capabilities": [
+    "filesystem.read"
+  ],
+  "tools_allowlist": [
+    "read_file"
+  ],
+  "dependencies": [],
+  "inputs": [
+    {
+      "name": "task_description",
+      "required": true
+    }
+  ],
+  "outputs": [
+    {
+      "name": "result",
+      "description": "Artifact or report produced by skill"
+    }
+  ],
+  "references": [
+    "references/eval-workflow.md",
+    "references/fundamentals.md",
+    "references/isolated-eval-protocol.md",
+    "references/post-ship-recommendations.md",
+    "references/trigger-optimization.md"
+  ],
+  "templates": [
+    "templates/comparison-report.md",
+    "templates/evals.json",
+    "templates/grading-rubric.md",
+    "templates/trigger-eval-set.json"
+  ],
+  "scripts": [],
+  "evals": [],
+  "compatibility": {
+    "cursor": true,
+    "claude_code": true,
+    "native": true,
+    "antigravity": true
+  },
+  "security": {
+    "risk_level": "low",
+    "requires_approval": false
+  }
+}
