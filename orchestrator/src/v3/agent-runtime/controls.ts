@@ -13,7 +13,7 @@ export interface ControlLimits {
 }
 
 export const DEFAULT_CONTROL_LIMITS: ControlLimits = {
-  max_iterations: 15,
+  max_iterations: 25,
   max_tool_calls: 30,
   max_time_ms: 600_000, // 10 minutos
   max_tokens: 100_000,

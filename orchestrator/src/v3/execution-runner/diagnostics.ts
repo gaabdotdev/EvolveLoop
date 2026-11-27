@@ -73,7 +73,7 @@ export interface DiagnosticInput {
 }
 
 const RATE_LIMIT_RE =
-  /usage limit|rate[_ -]?limit|too many requests|quota|spend limit|actionrequirederror|429/i;
+  /\b429\b|too many requests|usage limit|quota exceeded|rate[- ]limit(?:ing)?\s+(?:exceeded|reached|error)|spend limit|actionrequirederror/i;
 const AUTH_RE =
   /unauthorized|invalid[_ -]?api[_ -]?key|authentication failed|auth[_ -]?failed|not logged in|login required|expired token|401\b/i;
 const PROVIDER_NET_RE =

@@ -41,8 +41,24 @@ export function gitDiffStat(workspace: string): string {
   if (r.status !== 0) {
     return "(sem diff ou não é um repositório git)";
   }
-  const out = (r.stdout ?? "").trim();
-  return out || "(sem alterações)";
+  const diffOut = (r.stdout ?? "").trim();
+  const st = spawnSync("git", ["status", "--porcelain"], {
+    cwd: workspace,
+    encoding: "utf-8",
+    timeout: 5000,
+  });
+  const untracked =
+    st.status === 0
+      ? (st.stdout ?? "")
+          .split(/\r?\n/)
+          .map((l) => l.trimEnd())
+          .filter((l) => l.startsWith("?? "))
+          .map((l) => l.slice(3).trim())
+          .filter((p) => p && !p.startsWith(".evolveloop/") && p !== ".evolveloop")
+          .map((p) => ` + ${p} (untracked)`)
+      : [];
+  const parts = [diffOut, ...untracked].filter(Boolean);
+  return parts.join("\n") || "(sem alterações)";
 }
 
 export function gitDiffFull(workspace: string): string {

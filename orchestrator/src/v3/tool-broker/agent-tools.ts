@@ -46,7 +46,8 @@ export function buildWorkspaceAgentTools(
       parameters: {
         type: "object",
         properties: {
-          subdir: { type: "string", description: "Optional relative subdirectory" },
+          subdir: { type: "string", description: "Optional relative subdirectory (default '.')" },
+          path: { type: "string", description: "Alias for subdir ('.' or '/' lists workspace root)" },
           max_files: { type: "number", description: "Max files to return (default 200)" },
         },
       },

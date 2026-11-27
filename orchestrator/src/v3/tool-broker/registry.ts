@@ -18,9 +18,15 @@ const execFileAsync = promisify(execFile);
 
 function resolveWorkspacePath(workspaceRoot: string, relOrAbs: string): string {
   const root = resolve(workspaceRoot);
-  const target = resolve(root, relOrAbs);
+  const trimmed = relOrAbs.trim();
+  if (!trimmed || trimmed === "." || trimmed === "./" || trimmed === "/") {
+    return root;
+  }
+  const target = resolve(root, trimmed);
   if (target !== root && !target.startsWith(root + sep)) {
-    throw new Error("Access denied: path escapes workspace root");
+    throw new Error(
+      `Access denied: path '${relOrAbs}' escapes workspace root. Use a path relative to the workspace (e.g. '.' or 'api').`,
+    );
   }
   return target;
 }
@@ -162,7 +168,8 @@ export class ToolRegistry {
       parameters_schema: { subdir: "string", max_files: "number" },
       execute: async (params, ctx) => {
         const root = resolve(ctx.workspace_root);
-        const subdir = params.subdir ? resolveWorkspacePath(root, String(params.subdir)) : root;
+        const rawDir = params.subdir ?? params.path;
+        const subdir = rawDir != null ? resolveWorkspacePath(root, String(rawDir)) : root;
         const maxFiles = Math.min(Math.max(1, Number(params.max_files || 200)), 500);
         let files: string[] = [];
         if (existsSync(resolve(root, ".git"))) {

@@ -6,6 +6,8 @@ import { StateDb, defaultStateDbPath } from "../../src/v3/state-db/store.js";
 import { startAuthorizedExecution } from "../../src/v3/evolve-shell/shell-start-execution.js";
 import type { ModelProvider } from "../../src/v3/model-providers/types.js";
 import { buildDeliveryCardView } from "../../src/cli/tui/delivery-card-view.js";
+import { gitDiffStat } from "../../src/cli/tui/DeliveryCard.js";
+import { classifyExecutionDiagnostic } from "../../src/v3/execution-runner/diagnostics.js";
 import {
   deliveryStatusColor,
   deriveDeliveryStatus,
@@ -619,5 +621,49 @@ describe("V5.2 NativeAgentRuntime + ToolBroker workspace integration", () => {
     });
     expect(card.verification_line).toBe("Verificação: node math.test.mjs (exit 0)");
     expect(deliveryStatusColor("UNVERIFIED")).toBe("yellow");
+  });
+
+  it("does not misclassify test_rate_limit.py as RATE_LIMITED", () => {
+    const diag = classifyExecutionDiagnostic({
+      status: "failed",
+      code: "MAX_ITERATIONS_EXCEEDED",
+      stderr: "Error in tests/test_rate_limit.py: AssertionError at line 12",
+    });
+    expect(diag.root_cause_code).not.toBe("RATE_LIMITED");
+  });
+
+  it("includes untracked files in gitDiffStat for new git repos", async () => {
+    const { spawnSync } = await import("node:child_process");
+    const ws = makeWorkspace();
+    spawnSync("git", ["init"], { cwd: ws });
+    spawnSync("git", ["config", "user.email", "qa@example.com"], { cwd: ws });
+    spawnSync("git", ["config", "user.name", "QA"], { cwd: ws });
+    spawnSync("git", ["add", "math.mjs", "math.test.mjs"], { cwd: ws });
+    spawnSync("git", ["commit", "-m", "init"], { cwd: ws });
+
+    writeFileSync(join(ws, "api_rate_limit.py"), "# new file\n", "utf-8");
+    const stat = gitDiffStat(ws);
+    expect(stat).toContain("api_rate_limit.py (untracked)");
+    expect(stat).not.toBe("(sem alterações)");
+  });
+
+  it("normalizes list_files({ path: '/' }) to workspace root and gives clear message for outside paths", async () => {
+    const ws = makeWorkspace();
+    const broker = new ToolBroker({ workspace_root: ws });
+    const tools = buildWorkspaceAgentTools(broker);
+    const listTool = tools.find((t) => t.name === "list_files")!;
+
+    const rootRes = (await listTool.execute(
+      { path: "/" },
+      { work_id: "w-1", task_id: "t-1", principal_id: "agent" },
+    )) as { count: number; files: string[] };
+    expect(rootRes.files).toContain("math.mjs");
+
+    const errRes = (await listTool.execute(
+      { path: "../outside" },
+      { work_id: "w-1", task_id: "t-1", principal_id: "agent" },
+    )) as { error?: string; message?: string };
+    expect(errRes.error).toBe("EXECUTION_ERROR");
+    expect(errRes.message).toContain("relative to the workspace");
   });
 });
