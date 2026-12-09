@@ -3,11 +3,7 @@
  * invoke() MUST go through ExecutionRunner.
  */
 
-import type {
-  ExecutionDiagnostic,
-  ExecutionRunnerResult,
-  InvocationMetadata,
-} from "../execution-runner/index.js";
+import type { ExecutionRunnerResult } from "../execution-runner/types.js";
 import type { CostProvenance } from "../model-providers/types.js";
 
 export interface AdapterHealth {
@@ -30,10 +26,6 @@ export interface AdapterInvokeRequest {
   /** cursor-agent --force for write tools */
   force_tools?: boolean;
   cli_mode?: "ask" | "plan" | "agent";
-  /** M01 — Dry-run without requiring external executable or spawning. */
-  dry_run?: boolean;
-  /** M01 — Directory for incremental stdout/stderr capture. */
-  log_dir?: string;
 }
 
 export interface NormalizedAdapterResult {
@@ -56,15 +48,12 @@ export interface NormalizedAdapterResult {
   model?: string;
   limitations: string[];
   raw_runner?: ExecutionRunnerResult;
-  diagnostic?: ExecutionDiagnostic;
-  invocation?: InvocationMetadata;
 }
 
 export interface CircuitAgentAdapter {
   readonly adapter_id: string;
   healthCheck(): Promise<AdapterHealth>;
   invoke(req: AdapterInvokeRequest): Promise<NormalizedAdapterResult>;
-  dryRun?(req: AdapterInvokeRequest): Promise<NormalizedAdapterResult>;
   cancel(pid: number): { signalled: boolean; reason: string };
   normalizeResult(runner: ExecutionRunnerResult, meta?: Partial<NormalizedAdapterResult>): NormalizedAdapterResult;
 }

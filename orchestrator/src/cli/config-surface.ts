@@ -1,12 +1,9 @@
 /**
  * V4.2 P0 — `evolve config` product surface: prefs + validate.
- * V5.1 M02 — inspect (provenance) + scoped resolve.
  * Persist Handles via writeWorkspaceAgentHandles (no manual YAML edit).
  */
 
-import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parse as parseYaml } from "yaml";
 import {
   HANDLES_CONSEQUENCE_OFF,
   HANDLES_CONSEQUENCE_ON,
@@ -21,11 +18,9 @@ import {
   type ConfigIssue,
 } from "../config/profile.js";
 import {
-  resolveEvolveConfig,
-  explainConfigValue,
-  configInspectReport,
-  migrateEvolveConfig,
-} from "../v3/environment/index.js";
+  loadUserConfig,
+  sanitizeConfigForDisplay,
+} from "../v3/evolve-shell/user-config.js";
 
 export interface ConfigPrefsView {
   workspace: string;
@@ -34,6 +29,7 @@ export interface ConfigPrefsView {
     source: string;
     path?: string;
   };
+  orchestration_backend?: Record<string, unknown>;
   consequence: string;
   lines: string[];
   hint_cli: string;
@@ -46,9 +42,15 @@ export function buildConfigPrefsView(workspace: string): ConfigPrefsView {
     ? HANDLES_CONSEQUENCE_ON
     : HANDLES_CONSEQUENCE_OFF;
   const cfgPath = workspaceConfigPath(ws);
+  const userCfg = loadUserConfig({ autoMigrate: false });
+  const backendView = sanitizeConfigForDisplay(userCfg.effective);
+  const backendLine = userCfg.effective
+    ? `Backend ativo: ${userCfg.effective.active_backend} (${userCfg.effective.execution_kind})${userCfg.effective.model ? ` · modelo=${userCfg.effective.model}` : ""} (fonte: ${userCfg.source})`
+    : "Backend ativo: não configurado (execute: evolve provider select)";
   const lines = [
     "Preferências (workspace)",
     `Workspace: ${ws}`,
+    backendLine,
     `Agent Handles: ${pref.enabled ? "ON" : "OFF"} (fonte: ${pref.source})`,
     `  → ${consequence}`,
     pref.source === "workspace"
@@ -56,6 +58,8 @@ export function buildConfigPrefsView(workspace: string): ConfigPrefsView {
       : `Override: ${cfgPath}`,
     "",
     "Alterar: evolve config set agent-handles on|off",
+    "         evolve provider list | select | health",
+    "         evolve model list | set <model>",
     "         /config handles on|off   (TUI)",
   ];
   return {
@@ -64,6 +68,12 @@ export function buildConfigPrefsView(workspace: string): ConfigPrefsView {
       enabled: pref.enabled,
       source: pref.source,
       path: pref.source === "workspace" ? cfgPath : undefined,
+    },
+    orchestration_backend: {
+      path: userCfg.path,
+      source: userCfg.source,
+      env_overrides: userCfg.env_overrides,
+      ...backendView,
     },
     consequence,
     lines,
@@ -184,18 +194,15 @@ export function handleConfigSurface(
   if (cmd === "help" || cmd === "true") {
     console.log(
       [
-        "evolve config — preferências, validação e inspeção (V4.2 + V5.1 M02)",
+        "evolve config — preferências e validação (V4.2)",
         "",
         "  evolve config prefs              # mostrar Handles + consequência",
         "  evolve config show               # alias de prefs",
         "  evolve config set agent-handles on|off",
         "  evolve config validate           # ficheiro/chave/correção",
-        "  evolve config inspect [key]      # precedência + provenance (M02)",
-        "  evolve config migrate --dry-run  # migrar schema (sem overwrite)",
         "",
         "Flags: --workspace <path>",
         "TUI:   /config  ·  /config handles on|off  ·  /config prefs",
-        "Nota: override CLI não eleva permissões (Policy Engine M09A).",
       ].join("\n"),
     );
     return { handled: true, exitCode: 0 };
@@ -244,85 +251,6 @@ export function handleConfigSurface(
     if (args.format === "json") print(result);
     else console.log(result.lines.join("\n"));
     return { handled: true, exitCode: 0 };
-  }
-
-  if (cmd === "inspect") {
-    const key = positionals[1] ?? args.key;
-    const resolved = resolveEvolveConfig({ workspace });
-    if (key) {
-      const prov = explainConfigValue(resolved, key);
-      if (!prov) {
-        console.error(
-          `Chave desconhecida: ${key}\nChaves: ${resolved.provenance.map((p) => p.key).join(", ")}`,
-        );
-        return { handled: true, exitCode: 1 };
-      }
-      if (args.format === "json") print(prov);
-      else {
-        console.log(
-          [
-            `key: ${prov.key}`,
-            `value: ${JSON.stringify(prov.value)}`,
-            `scope: ${prov.scope}`,
-            `origin: ${prov.origin}`,
-            prov.source_path ? `path: ${prov.source_path}` : "path: (builtin/cli)",
-          ].join("\n"),
-        );
-      }
-      return { handled: true, exitCode: 0 };
-    }
-    const report = configInspectReport(resolved);
-    if (args.format === "json") print(report);
-    else {
-      console.log("Config inspect — precedência defaults < user < project < workspace < work < task < cli");
-      for (const layer of resolved.layers) {
-        console.log(
-          `  [${layer.scope}] present=${layer.present}${layer.path ? ` path=${layer.path}` : ""}`,
-        );
-      }
-      console.log("");
-      for (const p of resolved.provenance) {
-        console.log(`  ${p.key} = ${JSON.stringify(p.value)} ← ${p.scope} (${p.origin})`);
-      }
-      if (resolved.issues.length) {
-        console.log("\nIssues:");
-        for (const i of resolved.issues) {
-          console.log(`  [${i.severity}] ${i.file} · ${i.key}: ${i.message}`);
-        }
-      }
-    }
-    return { handled: true, exitCode: resolved.issues.some((i) => i.severity === "error") ? 1 : 0 };
-  }
-
-  if (cmd === "migrate") {
-    const dryRun = args["dry-run"] !== "false";
-    const cfgPath = workspaceConfigPath(workspace);
-    if (!existsSync(cfgPath)) {
-      console.log(`Nada a migrar — ${cfgPath} ausente (defaults embutidos OK)`);
-      return { handled: true, exitCode: 0 };
-    }
-    let raw: unknown;
-    try {
-      raw = parseYaml(readFileSync(cfgPath, "utf-8"));
-    } catch (err) {
-      console.error(`YAML inválido em ${cfgPath}: ${String(err)}`);
-      return { handled: true, exitCode: 1 };
-    }
-    const result = migrateEvolveConfig(raw, cfgPath);
-    if (args.format === "json") print({ ...result, dry_run: dryRun, write: false });
-    else {
-      console.log(
-        `migrate ${result.from} → ${result.to}: ${result.ok ? "OK" : "FALHOU"} (dry-run=${dryRun}; sem overwrite automático)`,
-      );
-      for (const i of result.issues) {
-        console.log(`  [${i.severity}] ${i.key}: ${i.message}`);
-      }
-      if (result.preserved_unknown.length) {
-        console.log(`  preserved_unknown: ${result.preserved_unknown.join(", ")}`);
-      }
-      console.log("  Para aplicar: reescreva o ficheiro manualmente com o JSON migrado (sem secrets).");
-    }
-    return { handled: true, exitCode: result.ok ? 0 : 1 };
   }
 
   console.error(`Unknown config command: ${cmd}. Try: evolve config help`);

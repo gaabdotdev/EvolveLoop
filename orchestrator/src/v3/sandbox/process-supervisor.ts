@@ -2,7 +2,7 @@
  * Process supervisor — PGID cancel, PID reuse protection via /proc starttime.
  */
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { spawn, type ChildProcess } from "node:child_process";
 
 export interface SupervisedProcessIdentity {
@@ -268,82 +268,4 @@ export function listOrphans(
     else live.push(id);
   }
   return { live, gone, reused };
-}
-
-export interface DescendantProcessInfo {
-  pid: number;
-  ppid: number;
-  pgid: number;
-  cmdline: string;
-}
-
-export interface DescendantScanResult {
-  supported: boolean;
-  descendants: DescendantProcessInfo[];
-  limitation?: string;
-}
-
-/**
- * M01 — Discover known descendant processes of a root PID / PGID via /proc.
- * Explicitly declares limitation when /proc is unavailable (non-Linux).
- */
-export function discoverDescendants(rootPid: number, rootPgid?: number): DescendantScanResult {
-  if (!existsSync("/proc")) {
-    return {
-      supported: false,
-      descendants: [],
-      limitation: "procfs_unavailable_cannot_enumerate_descendants",
-    };
-  }
-  try {
-    const entries = readdirSync("/proc");
-    const procs: DescendantProcessInfo[] = [];
-    for (const entry of entries) {
-      if (!/^\d+$/.test(entry)) continue;
-      const pid = Number(entry);
-      if (pid === rootPid) continue;
-      try {
-        const raw = readFileSync(`/proc/${pid}/stat`, "utf-8");
-        const closeParen = raw.lastIndexOf(")");
-        if (closeParen < 0) continue;
-        const rest = raw.slice(closeParen + 2).split(" ");
-        const state = rest[0];
-        if (state === "Z") continue; // zombie already dead
-        const ppid = Number(rest[1]);
-        const pgid = Number(rest[2]);
-        procs.push({
-          pid,
-          ppid: Number.isFinite(ppid) ? ppid : -1,
-          pgid: Number.isFinite(pgid) ? pgid : -1,
-          cmdline: readProcCmdline(pid),
-        });
-      } catch {
-        /* process exited mid-scan */
-      }
-    }
-
-    const knownPids = new Set<number>([rootPid]);
-    const descendants: DescendantProcessInfo[] = [];
-    let added = true;
-    while (added) {
-      added = false;
-      for (const p of procs) {
-        if (knownPids.has(p.pid)) continue;
-        const byParent = knownPids.has(p.ppid);
-        const byPgid = rootPgid != null && rootPgid > 0 && p.pgid === rootPgid;
-        if (byParent || byPgid) {
-          knownPids.add(p.pid);
-          descendants.push(p);
-          added = true;
-        }
-      }
-    }
-    return { supported: true, descendants };
-  } catch (err) {
-    return {
-      supported: false,
-      descendants: [],
-      limitation: `procfs_scan_failed:${err instanceof Error ? err.message : String(err)}`,
-    };
-  }
 }

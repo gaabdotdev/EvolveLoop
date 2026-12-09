@@ -22,9 +22,9 @@ describe("ContinuityEngine handoff", () => {
       criteria: [
         {
           id: "c1",
-          description: "Handoff preserves working context and continuity state across agent rotation",
+          description: "ok",
           mandatory: true,
-          verification: [{ id: "v1", kind: "test", description: "Verify continuity handoff unit test passes" }],
+          verification: [{ id: "v1", kind: "test", description: "t" }],
           evidence_required: ["e1"],
         },
       ],

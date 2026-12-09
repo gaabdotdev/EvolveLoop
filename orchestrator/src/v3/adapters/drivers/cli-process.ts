@@ -17,11 +17,6 @@ import type {
 } from "./types.js";
 import { probeHarnessCli, type HarnessCliId } from "./cli-probe.js";
 import { ProcessSessionStore } from "./process-sessions.js";
-import {
-  authorizeInvoke,
-  createDefaultPolicyBundle,
-} from "../../governance-foundation/index.js";
-import { adapterConsentGranted } from "../../governance-foundation/consent.js";
 
 export interface CliProcessDriverConfig {
   adapter_id: AdapterId;
@@ -31,7 +26,7 @@ export interface CliProcessDriverConfig {
 }
 
 function consentOk(): boolean {
-  return adapterConsentGranted();
+  return process.env.EVOLVELOOP_HARNESS_CONSENT === "true";
 }
 
 export class CliProcessAdapterDriver implements AgentAdapterDriver {
@@ -65,8 +60,18 @@ export class CliProcessAdapterDriver implements AgentAdapterDriver {
   async invoke(paths: V3DataPaths, request: AdapterInvokeRequest): Promise<AdapterInvokeResult> {
     const probe = probeHarnessCli(this.cfg.cli_id);
     const notes = this.describe().notes;
+    if (!probe.available || !probe.path) {
+      return {
+        kind: "AdapterInvokeResult",
+        adapter_id: this.adapter_id,
+        status: "blocked",
+        code: "CLI_NOT_AVAILABLE",
+        message: `${this.cfg.cli_id} not on PATH`,
+        limitations: notes,
+      };
+    }
+    const cliPath = probe.path;
 
-    // Dry-run / prepare must succeed without a vendor CLI on PATH (V5.1 M01-E).
     const promptDir = join(paths.root, "harness-prompts", request.work_id);
     mkdirSync(promptDir, { recursive: true });
     const session_id = `sess-${randomUUID()}`;
@@ -87,11 +92,6 @@ export class CliProcessAdapterDriver implements AgentAdapterDriver {
 
     const sessions = new ProcessSessionStore(join(paths.root, "process-sessions"));
     const mode = request.provider_mode ?? "mock";
-    const plannedArgs = this.cfg.buildArgs(promptPath, request);
-    const plannedCommand =
-      probe.available && probe.path
-        ? [probe.path, ...plannedArgs]
-        : [`<${this.cfg.cli_id}-not-on-PATH>`, ...plannedArgs];
 
     if (mode !== "real" || !consentOk()) {
       const rec = {
@@ -102,7 +102,7 @@ export class CliProcessAdapterDriver implements AgentAdapterDriver {
         adapter_id: this.adapter_id,
         status: "dry_run" as const,
         started_at: new Date().toISOString(),
-        command: plannedCommand,
+        command: [cliPath, ...this.cfg.buildArgs(promptPath, request)],
         prompt_path: promptPath,
         limitations: notes,
       };
@@ -117,54 +117,6 @@ export class CliProcessAdapterDriver implements AgentAdapterDriver {
         limitations: notes,
       };
     }
-
-    if (!probe.available || !probe.path) {
-      return {
-        kind: "AdapterInvokeResult",
-        adapter_id: this.adapter_id,
-        status: "blocked",
-        code: "CLI_NOT_AVAILABLE",
-        message: `${this.cfg.cli_id} not on PATH`,
-        bridge_ref: session_id,
-        limitations: notes,
-      };
-    }
-
-    // M09A — real spawn must pass authorizeInvoke (consent + policy + identity/context).
-    const workspace =
-      request.workspace_path && existsSync(request.workspace_path)
-        ? request.workspace_path
-        : paths.root;
-    const gov = authorizeInvoke({
-      identity: {
-        principal_id: request.agent_id?.trim() || "operator",
-        principal_kind: request.agent_id?.trim() ? "agent" : "operator",
-      },
-      work: {
-        work_id: request.work_id,
-        task_id: request.task_id,
-      },
-      action: "process.spawn",
-      subject: { kind: "adapter", id: String(this.adapter_id) },
-      grant_source: "operator",
-      policy: createDefaultPolicyBundle(workspace),
-      consent: { adapter: consentOk() },
-      workspace_root: workspace,
-      dry_run: false,
-    });
-    if (gov.verdict === "deny") {
-      return {
-        kind: "AdapterInvokeResult",
-        adapter_id: this.adapter_id,
-        status: "blocked",
-        code: "GOVERNANCE_DENIED",
-        message: gov.reason,
-        bridge_ref: session_id,
-        limitations: [...notes, `m09a:${gov.decision_id}`, `deny:${gov.reason}`],
-      };
-    }
-
-    const cliPath = probe.path;
 
     const args = this.cfg.buildArgs(promptPath, request);
     const stdoutPath = join(promptDir, `${session_id}.stdout.log`);
@@ -207,6 +159,7 @@ export class CliProcessAdapterDriver implements AgentAdapterDriver {
       work_id: request.work_id,
       task_id: request.task_id,
       adapter_id: this.adapter_id,
+      agent_id: request.agent_id,
       pid: child.pid,
       status: "running",
       started_at,

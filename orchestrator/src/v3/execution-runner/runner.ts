@@ -5,21 +5,18 @@
  */
 
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
   rmSync,
 } from "node:fs";
-import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import {
   cancelProcessTree,
   cancelProcessTreeEscalating,
-  discoverDescendants,
   identifyProcess,
   type SupervisedProcessIdentity,
 } from "../sandbox/process-supervisor.js";
@@ -29,25 +26,12 @@ import { capabilityGate } from "../security/capability-gate.js";
 import { pathEscapesWorkspace } from "../../authority/capability-authority.js";
 import { redactSecrets } from "../../evidence/secret-redaction.js";
 import { filterProcessOutput } from "../token-economy/stdout-filter.js";
-import {
-  authorizeInvoke,
-  createDefaultPolicyBundle,
-} from "../governance-foundation/index.js";
-import {
-  classifyExecutionDiagnostic,
-  diagnoseProcessLiveness,
-  redactArgv,
-} from "./diagnostics.js";
 import type {
   ExecutionHandle,
   ExecutionRunnerPort,
   ExecutionRunnerRequest,
   ExecutionRunnerResult,
-  InvocationMetadata,
-  KnownDescendantRecord,
-  TerminationReason,
 } from "./types.js";
-import { resolveAttemptTimeouts } from "./types.js";
 
 const LIMITATIONS = [
   "Base confinement: realpath + cwd + env scrub; OS sandbox optional via os_sandbox",
@@ -213,79 +197,13 @@ function scrubEnv(
  * V0-TOK-04 filter + secret redaction + byte cap.
  * ANSI strip, hide passed tests, dedupe stacks, head 30 + tail 20.
  */
-function filterAndRedact(
-  text: string,
-  deny: RegExp[] | undefined,
-  maxBytes: number,
-  extraCanaries?: string[],
-): string {
+function filterAndRedact(text: string, deny: RegExp[] | undefined, maxBytes: number): string {
   const filtered = filterProcessOutput(text, { deny });
-  let joined = redactSecrets(filtered.text, {
-    extraCanaries,
-    redactSensitivePaths: true,
-  });
+  let joined = redactSecrets(filtered.text, { redactSensitivePaths: true });
   if (Buffer.byteLength(joined, "utf-8") > maxBytes) {
     joined = joined.slice(0, maxBytes) + "\n…[truncated]";
   }
   return joined;
-}
-
-function resolveExecutableInfo(
-  bin: string | undefined,
-  cwd: string,
-  skipVersionProbe: boolean,
-): {
-  executable: string | null;
-  version: string | null;
-  missing: Record<string, string>;
-} {
-  const missing: Record<string, string> = {};
-  if (!bin) {
-    missing.executable = "empty_argv";
-    missing.executable_version = "empty_argv";
-    return { executable: null, version: null, missing };
-  }
-  let resolvedBin: string | null = null;
-  if (bin.includes("/") || bin.startsWith(".")) {
-    const abs = bin.startsWith("/") ? bin : resolve(cwd, bin);
-    if (existsSync(abs)) {
-      resolvedBin = safeRealpath(abs);
-    } else {
-      missing.executable = `not_found_at_path:${abs}`;
-    }
-  } else {
-    const whichRes = spawnSync("which", [bin], { encoding: "utf-8", timeout: 2_000 });
-    if (whichRes.status === 0 && whichRes.stdout.trim()) {
-      resolvedBin = whichRes.stdout.trim().split("\n")[0] ?? null;
-    } else {
-      missing.executable = `not_on_path:${bin}`;
-    }
-  }
-
-  let version: string | null = null;
-  if (!resolvedBin) {
-    missing.executable_version = "executable_not_resolved";
-  } else if (skipVersionProbe) {
-    missing.executable_version = "version_probe_skipped";
-  } else {
-    try {
-      const vRes = spawnSync(resolvedBin, ["--version"], {
-        encoding: "utf-8",
-        timeout: 1_500,
-      });
-      if (vRes.status === 0) {
-        const line = (vRes.stdout || vRes.stderr || "").trim().split("\n")[0]?.trim();
-        if (line) version = line.slice(0, 120);
-        else missing.executable_version = "empty_version_output";
-      } else {
-        missing.executable_version = `version_probe_exit_${vRes.status ?? "null"}`;
-      }
-    } catch {
-      missing.executable_version = "version_probe_error";
-    }
-  }
-
-  return { executable: resolvedBin, version, missing };
 }
 
 function createEphemeralHome(workspaceRoot: string): string {
@@ -298,53 +216,6 @@ function createEphemeralHome(workspaceRoot: string): string {
 
 function checkCapability(req: ExecutionRunnerRequest): ExecutionRunnerResult | null {
   if (!req.capability) return null;
-
-  // M09A — when governance context is supplied, authorizeInvoke is mandatory.
-  if (req.governance) {
-    const gov = authorizeInvoke({
-      identity: {
-        principal_id: req.governance.principal_id,
-        principal_kind: req.governance.principal_kind,
-      },
-      work: {
-        work_id: req.governance.work_id,
-        task_id: req.governance.task_id,
-        attempt_id: req.governance.attempt_id,
-      },
-      action: req.capability,
-      subject: {
-        kind: req.governance.subject_kind ?? "shell",
-        id: req.governance.subject_id ?? req.argv?.[0] ?? "execution-runner",
-      },
-      grant_source: req.governance.grant_source ?? "authority",
-      policy: createDefaultPolicyBundle(req.workspace_root),
-      authority: req.authority,
-      profile: req.profile,
-      workspace_root: req.workspace_root,
-      approved: req.capability_approved === true,
-    });
-    if (gov.verdict === "deny") {
-      return {
-        kind: "ExecutionRunnerResult",
-        status: "blocked",
-        code: "GOVERNANCE_DENIED",
-        exit_code: null,
-        signal: null,
-        stdout: "",
-        stderr: gov.reason,
-        duration_ms: 0,
-        argv: req.argv ?? [],
-        cwd: req.cwd,
-        limitations: [
-          ...LIMITATIONS,
-          `m09a:${gov.decision_id}`,
-          `authorize_invoke:${gov.reason}`,
-        ],
-      };
-    }
-    return null;
-  }
-
   const gate = capabilityGate({
     action: req.capability,
     workspace_root: req.workspace_root,
@@ -398,9 +269,8 @@ export class ExecutionRunner implements ExecutionRunnerPort {
   private active = new Map<number, SupervisedProcessIdentity>();
 
   async run(req: ExecutionRunnerRequest): Promise<ExecutionRunnerResult> {
-    const runId = req.run_id ?? `run-${randomUUID().slice(0, 12)}`;
     if (!req.argv?.length) {
-      return this.blocked("EMPTY_ARGV", "argv required", req, runId);
+      return this.blocked("EMPTY_ARGV", "argv required", req);
     }
     const gated = checkCapability(req);
     if (gated) return gated;
@@ -411,17 +281,13 @@ export class ExecutionRunner implements ExecutionRunnerPort {
       ({ cwd, workspace } = preparePaths(req));
     } catch (err) {
       const code = err instanceof ExecutionRunnerError ? err.code : "PATH_BLOCKED";
-      return this.blocked(code, err instanceof Error ? err.message : String(err), req, runId);
+      return this.blocked(code, err instanceof Error ? err.message : String(err), req);
     }
 
-    const layered = resolveAttemptTimeouts(req);
-    const timeout_ms = layered.total_ms;
+    const timeout_ms = req.timeout_ms ?? 60_000;
     const max_output_bytes = req.max_output_bytes ?? 256_000;
     const ephemeral_home = createEphemeralHome(workspace);
     const env = scrubEnv(req.env_extra_allowlist, req.env, ephemeral_home, req.inherit_home);
-    const envAllowlist = Array.from(new Set([...STRICT_ENV_ALLOWLIST, ...(req.env_extra_allowlist ?? []), "HOME"]));
-    const envEffectiveKeys = Object.keys(env).sort();
-    const redactedArgv = redactArgv(req.argv, req.secret_canaries);
     const started = Date.now();
     const grace_ms = req.kill_grace_ms ?? 2_000;
 
@@ -432,155 +298,10 @@ export class ExecutionRunner implements ExecutionRunnerPort {
       } catch {
         /* ignore */
       }
-      const collectedAt = new Date().toISOString();
-      sandboxed.blocked.diagnostic = classifyExecutionDiagnostic({
-        status: "blocked",
-        code: "OS_SANDBOX_UNAVAILABLE",
-        sandbox_error: sandboxed.blocked.stderr,
-      });
-      sandboxed.blocked.invocation = {
-        run_id: runId,
-        executable: null,
-        executable_version: null,
-        argv_redacted: redactedArgv,
-        cwd,
-        env_effective_keys: envEffectiveKeys,
-        env_allowlist: envAllowlist,
-        sandbox: {
-          used: false,
-          backend: "none",
-          isolates_home: sandboxed.meta.isolates_home,
-          isolates_ssh: sandboxed.meta.isolates_ssh,
-          unshare_net: req.unshare_net === true,
-          restrictions: [],
-          gaps: sandboxed.meta.gaps ?? [],
-        },
-        pid: null,
-        pgid: null,
-        timestamps: {
-          spawned_at: null,
-          first_output_at: null,
-          exited_at: null,
-          collected_at: collectedAt,
-        },
-        output_capture: {
-          incremental: false,
-          stdout_bytes: 0,
-          stderr_bytes: 0,
-          storage_ref: null,
-          capture_error: null,
-        },
-        exit_code: null,
-        signal: null,
-        termination_reason: "blocked",
-        known_descendants: [],
-        descendant_scan_supported: false,
-        timeout_policy: layered,
-        cancel_policy: { method: "none", grace_ms, supported: false },
-        missing_fields: {
-          executable: "blocked_before_spawn",
-          executable_version: "blocked_before_spawn",
-          pid: "not_spawned",
-          pgid: "not_spawned",
-          spawned_at: "not_spawned",
-          first_output_at: "not_spawned",
-          exited_at: "not_spawned",
-        },
-      };
       return sandboxed.blocked;
     }
 
-    // M01 — dry_run validates paths, env, sandbox, policy WITHOUT requiring external executable or spawning.
-    if (req.dry_run) {
-      try {
-        rmSync(ephemeral_home, { recursive: true, force: true });
-      } catch {
-        /* ignore */
-      }
-      const collectedAt = new Date().toISOString();
-      const invocation: InvocationMetadata = {
-        run_id: runId,
-        executable: req.argv[0] ?? null,
-        executable_version: null,
-        argv_redacted: redactedArgv,
-        cwd,
-        env_effective_keys: envEffectiveKeys,
-        env_allowlist: envAllowlist,
-        sandbox: {
-          used: sandboxed.meta.used,
-          backend: sandboxed.meta.backend,
-          isolates_home: sandboxed.meta.isolates_home,
-          isolates_ssh: sandboxed.meta.isolates_ssh,
-          unshare_net: req.unshare_net === true,
-          restrictions: sandboxed.meta.used ? ["bubblewrap", ...(req.unshare_net ? ["unshare_net"] : [])] : ["cwd_realpath_confinement"],
-          gaps: sandboxed.meta.gaps ?? [],
-        },
-        pid: null,
-        pgid: null,
-        timestamps: {
-          spawned_at: null,
-          first_output_at: null,
-          exited_at: null,
-          collected_at: collectedAt,
-        },
-        output_capture: {
-          incremental: false,
-          stdout_bytes: 0,
-          stderr_bytes: 0,
-          storage_ref: null,
-          capture_error: null,
-        },
-        exit_code: 0,
-        signal: null,
-        termination_reason: "dry_run",
-        known_descendants: [],
-        descendant_scan_supported: false,
-        timeout_policy: layered,
-        cancel_policy: { method: "pgid_sigterm_then_sigkill", grace_ms, supported: true },
-        missing_fields: {
-          executable_version: "dry_run_no_spawn",
-          pid: "dry_run_no_spawn",
-          pgid: "dry_run_no_spawn",
-          spawned_at: "dry_run_no_spawn",
-          first_output_at: "dry_run_no_spawn",
-          exited_at: "dry_run_no_spawn",
-        },
-      };
-      return {
-        kind: "ExecutionRunnerResult",
-        status: "ok",
-        code: "DRY_RUN_OK",
-        exit_code: 0,
-        signal: null,
-        stdout: "",
-        stderr: "",
-        duration_ms: Date.now() - started,
-        argv: redactedArgv,
-        cwd,
-        os_sandbox: sandboxed.meta,
-        invocation,
-        limitations: [...LIMITATIONS, "dry_run_no_process_spawned"],
-      };
-    }
-
-    const execInfo = resolveExecutableInfo(req.argv[0], cwd, req.skip_version_probe === true);
-    const missingFields: Record<string, string> = { ...execInfo.missing };
-
-    // Incremental log storage setup (non-fatal if log_dir cannot be created; records capture_error).
-    let logPrefix: string | null = null;
-    let captureError: string | null = null;
-    if (req.log_dir) {
-      try {
-        mkdirSync(req.log_dir, { recursive: true });
-        logPrefix = join(req.log_dir, runId);
-      } catch (err) {
-        captureError = err instanceof Error ? err.message : String(err);
-      }
-    }
-
     const spawnArgv = sandboxed.argv;
-    const spawnedAt = new Date().toISOString();
-    const spawnedAtMs = Date.now();
     const child = spawn(spawnArgv[0]!, spawnArgv.slice(1), {
       cwd: sandboxed.meta.used ? undefined : cwd,
       env: sandboxed.meta.used ? {} : env,
@@ -589,49 +310,27 @@ export class ExecutionRunner implements ExecutionRunnerPort {
     });
 
     const identity = child.pid != null ? identifyProcess(child.pid) : undefined;
-    if (identity) this.active.set(identity.pid, identity);
-    if (identity?.pid == null) missingFields.pid = "spawn_did_not_yield_pid";
-    if (identity?.pgid == null) missingFields.pgid = "pgid_unavailable";
+    if (identity) {
+      this.active.set(identity.pid, identity);
+      try {
+        req.onSpawned?.({
+          pid: identity.pid,
+          pgid: identity.pgid,
+          starttime: identity.starttime,
+        });
+      } catch {
+        /* registration must not break the run */
+      }
+    }
 
     let stdout = "";
     let stderr = "";
-    let stdoutBytes = 0;
-    let stderrBytes = 0;
-    let firstOutputAt: string | null = null;
-    let lastOutputAt: string | null = null;
-    let lastActivityMs = spawnedAtMs;
-    let spawnErrorMsg: string | undefined;
-
-    const recordChunk = (stream: "stdout" | "stderr", chunk: Buffer) => {
-      const text = chunk.toString("utf-8");
-      const nowIso = new Date().toISOString();
-      if (!firstOutputAt) firstOutputAt = nowIso;
-      lastOutputAt = nowIso;
-      lastActivityMs = Date.now();
-      if (stream === "stdout") {
-        stdout += text;
-        stdoutBytes += chunk.byteLength;
-        req.on_stdout_chunk?.(text);
-      } else {
-        stderr += text;
-        stderrBytes += chunk.byteLength;
-        req.on_stderr_chunk?.(text);
-      }
-      if (logPrefix && !captureError) {
-        try {
-          const redacted = redactSecrets(text, {
-            extraCanaries: req.secret_canaries,
-            redactSensitivePaths: true,
-          });
-          appendFileSync(`${logPrefix}.${stream}.log`, redacted, "utf-8");
-        } catch (err) {
-          captureError = err instanceof Error ? err.message : String(err);
-        }
-      }
-    };
-
-    child.stdout?.on("data", (chunk: Buffer) => recordChunk("stdout", chunk));
-    child.stderr?.on("data", (chunk: Buffer) => recordChunk("stderr", chunk));
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf-8");
+    });
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf-8");
+    });
 
     const handle: ExecutionHandle | undefined =
       identity != null
@@ -643,284 +342,99 @@ export class ExecutionRunner implements ExecutionRunnerPort {
           }
         : undefined;
 
-    let knownDescendants: KnownDescendantRecord[] = [];
-    let descendantScanSupported = true;
-    let cancelError: string | undefined;
-    let processAliveAtEnd = false;
-
     try {
       const outcome = await new Promise<{
         status: "ok" | "timeout" | "failed" | "cancelled";
         exit_code: number | null;
         signal: NodeJS.Signals | null;
-        termination_reason: TerminationReason;
       }>((resolvePromise) => {
         let settled = false;
-        const terminateAndResolve = async (
-          status: "timeout",
-          termination_reason: TerminationReason,
-        ) => {
-          if (settled) return;
-          settled = true;
-          // Snapshot descendants before cancelling so we know what existed
-          if (identity) {
-            const scan = discoverDescendants(identity.pid, identity.pgid);
-            descendantScanSupported = scan.supported;
-            knownDescendants = scan.descendants;
-          }
-          if (identity) {
-            const cancelRes = await cancelProcessTreeEscalating(identity, { grace_ms });
-            if (!cancelRes.dead) {
-              cancelError = cancelRes.reason;
-            }
-          } else if (handle) {
-            handle.cancel("SIGTERM");
-            await new Promise((r) => setTimeout(r, Math.min(grace_ms, 500)));
-            handle.cancel("SIGKILL");
-          } else if (child.pid) {
-            try {
-              process.kill(-child.pid, "SIGTERM");
-            } catch {
-              /* ignore */
-            }
-            await new Promise((r) => setTimeout(r, Math.min(grace_ms, 500)));
-            try {
-              process.kill(-child.pid, "SIGKILL");
-            } catch {
+        const timer = setTimeout(() => {
+          void (async () => {
+            if (settled) return;
+            settled = true;
+            if (identity) {
+              await cancelProcessTreeEscalating(identity, { grace_ms });
+            } else if (handle) {
+              handle.cancel("SIGTERM");
+              await new Promise((r) => setTimeout(r, Math.min(grace_ms, 500)));
+              handle.cancel("SIGKILL");
+            } else if (child.pid) {
               try {
-                child.kill("SIGKILL");
+                process.kill(-child.pid, "SIGTERM");
               } catch {
                 /* ignore */
               }
+              await new Promise((r) => setTimeout(r, Math.min(grace_ms, 500)));
+              try {
+                process.kill(-child.pid, "SIGKILL");
+              } catch {
+                try {
+                  child.kill("SIGKILL");
+                } catch {
+                  /* ignore */
+                }
+              }
             }
-          }
-          resolvePromise({
-            status,
-            exit_code: null,
-            signal: "SIGKILL",
-            termination_reason,
-          });
-        };
-
-        const timer = setTimeout(() => {
-          void terminateAndResolve("timeout", "timeout_total");
+            resolvePromise({ status: "timeout", exit_code: null, signal: "SIGKILL" });
+          })();
         }, timeout_ms);
-
-        // Layered progress/boot idle monitor (only fires if shorter than total_ms)
-        let idleTimer: ReturnType<typeof setInterval> | undefined;
-        const hasShorterIdle =
-          layered.progress_idle_ms < timeout_ms || layered.spawn_boot_ms < timeout_ms;
-        if (hasShorterIdle) {
-          idleTimer = setInterval(() => {
-            if (settled) return;
-            const now = Date.now();
-            if (!firstOutputAt && now - spawnedAtMs >= layered.spawn_boot_ms) {
-              clearTimeout(timer);
-              if (idleTimer) clearInterval(idleTimer);
-              void terminateAndResolve("timeout", "timeout_spawn_boot");
-              return;
-            }
-            if (firstOutputAt && now - lastActivityMs >= layered.progress_idle_ms) {
-              clearTimeout(timer);
-              if (idleTimer) clearInterval(idleTimer);
-              void terminateAndResolve("timeout", "timeout_progress_idle");
-            }
-          }, Math.min(250, Math.max(25, Math.floor(Math.min(layered.spawn_boot_ms, layered.progress_idle_ms) / 4))));
-        }
 
         child.on("error", (err) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          if (idleTimer) clearInterval(idleTimer);
-          spawnErrorMsg = err.message;
           stderr += `\n${err.message}`;
-          resolvePromise({
-            status: "failed",
-            exit_code: 1,
-            signal: null,
-            termination_reason: "spawn_failed",
-          });
+          resolvePromise({ status: "failed", exit_code: 1, signal: null });
         });
 
         child.on("exit", (code, signal) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          if (idleTimer) clearInterval(idleTimer);
           if (signal === "SIGTERM" || signal === "SIGKILL") {
             resolvePromise({
               status: "cancelled",
               exit_code: code,
               signal,
-              termination_reason: "cancelled",
-            });
-            return;
-          }
-          if (signal) {
-            resolvePromise({
-              status: "failed",
-              exit_code: code,
-              signal: signal as NodeJS.Signals,
-              termination_reason: "signal",
             });
             return;
           }
           resolvePromise({
             status: code === 0 ? "ok" : "failed",
             exit_code: code,
-            signal: null,
-            termination_reason: code === 0 ? "exit_zero" : "exit_nonzero",
+            signal: signal as NodeJS.Signals | null,
           });
         });
       });
 
-      const exitedAt = new Date().toISOString();
-
-      // Check for surviving descendants after exit/cancel/timeout
-      let orphanedPids: number[] = [];
-      if (identity) {
-        const postScan = discoverDescendants(identity.pid, identity.pgid);
-        descendantScanSupported = postScan.supported;
-        if (postScan.descendants.length > 0) {
-          knownDescendants = postScan.descendants;
-          orphanedPids = postScan.descendants.map((d) => d.pid);
-        }
-        if (!postScan.supported && postScan.limitation) {
-          missingFields.known_descendants = postScan.limitation;
-        }
-      } else {
-        missingFields.known_descendants = "no_pid_for_descendant_scan";
-      }
-
-      if (!firstOutputAt) {
-        missingFields.first_output_at = "process_produced_no_output";
-      }
-      if (!logPrefix) {
-        missingFields.storage_ref = "log_dir_not_configured";
-      }
-
-      const filteredStdout = filterAndRedact(
-        stdout,
-        req.stdout_deny_patterns,
-        max_output_bytes,
-        req.secret_canaries,
-      );
-      const filteredStderr = filterAndRedact(
-        stderr,
-        req.stdout_deny_patterns,
-        max_output_bytes,
-        req.secret_canaries,
-      );
-
-      const code =
-        outcome.status === "ok"
-          ? "EXIT_ZERO"
-          : outcome.status === "timeout"
-            ? "TIMEOUT"
-            : outcome.status === "cancelled"
-              ? "CANCELLED"
-              : spawnErrorMsg
-                ? "SPAWN_FAILED"
-                : "EXIT_NONZERO";
-
-      const diagnostic =
-        outcome.status === "ok" && orphanedPids.length === 0 && !captureError
-          ? undefined
-          : classifyExecutionDiagnostic({
-              status: outcome.status,
-              code,
-              exit_code: outcome.exit_code,
-              signal: outcome.signal,
-              stdout: filteredStdout,
-              stderr: filteredStderr,
-              spawn_error: spawnErrorMsg,
-              output_capture_error: captureError ?? undefined,
-              cancel_error: cancelError,
-              orphaned_pids: orphanedPids.length > 0 ? orphanedPids : undefined,
-            });
-
-      const liveness = diagnoseProcessLiveness({
-        process_alive: processAliveAtEnd,
-        heartbeat_received: false,
-        last_output_at: lastOutputAt,
-        spawned_at_ms: spawnedAtMs,
-        progress_idle_ms: layered.progress_idle_ms,
-      });
-
-      const collectedAt = new Date().toISOString();
-      const invocation: InvocationMetadata = {
-        run_id: runId,
-        executable: execInfo.executable,
-        executable_version: execInfo.version,
-        argv_redacted: redactedArgv,
-        cwd,
-        env_effective_keys: envEffectiveKeys,
-        env_allowlist: envAllowlist,
-        sandbox: {
-          used: sandboxed.meta.used,
-          backend: sandboxed.meta.backend,
-          isolates_home: sandboxed.meta.isolates_home,
-          isolates_ssh: sandboxed.meta.isolates_ssh,
-          unshare_net: req.unshare_net === true,
-          restrictions: sandboxed.meta.used
-            ? ["bubblewrap", ...(req.unshare_net ? ["unshare_net"] : [])]
-            : ["cwd_realpath_confinement"],
-          gaps: sandboxed.meta.gaps ?? [],
-        },
-        pid: identity?.pid ?? null,
-        pgid: identity?.pgid ?? null,
-        timestamps: {
-          spawned_at: spawnedAt,
-          first_output_at: firstOutputAt,
-          exited_at: exitedAt,
-          collected_at: collectedAt,
-        },
-        output_capture: {
-          incremental: true,
-          stdout_bytes: stdoutBytes,
-          stderr_bytes: stderrBytes,
-          storage_ref: logPrefix,
-          capture_error: captureError,
-        },
-        exit_code: outcome.exit_code,
-        signal: outcome.signal,
-        termination_reason: outcome.termination_reason,
-        known_descendants: knownDescendants,
-        descendant_scan_supported: descendantScanSupported,
-        timeout_policy: layered,
-        cancel_policy: {
-          method: "pgid_sigterm_then_sigkill",
-          grace_ms,
-          supported: true,
-        },
-        missing_fields: missingFields,
-      };
-
       return {
         kind: "ExecutionRunnerResult",
         status: outcome.status,
-        code,
+        code:
+          outcome.status === "ok"
+            ? "EXIT_ZERO"
+            : outcome.status === "timeout"
+              ? "TIMEOUT"
+              : outcome.status === "cancelled"
+                ? "CANCELLED"
+                : "EXIT_NONZERO",
         exit_code: outcome.exit_code,
         signal: outcome.signal,
-        stdout: filteredStdout,
-        stderr: filteredStderr,
+        stdout: filterAndRedact(stdout, req.stdout_deny_patterns, max_output_bytes),
+        stderr: filterAndRedact(stderr, req.stdout_deny_patterns, max_output_bytes),
         duration_ms: Date.now() - started,
         pid: identity?.pid,
         pgid: identity?.pgid,
-        argv: redactedArgv,
+        argv: req.argv,
         cwd,
         ephemeral_home,
         os_sandbox: sandboxed.meta,
-        invocation,
-        diagnostic,
-        liveness,
         limitations: [
           ...LIMITATIONS,
           "env_scrubbed_strict_allowlist",
           ...(sandboxed.meta.used ? ["os_sandbox_bubblewrap"] : []),
           ...(sandboxed.meta.gaps?.length ? [`os_sandbox_gaps:${sandboxed.meta.gaps.join("|")}`] : []),
-          ...(!descendantScanSupported ? ["descendant_scan_unsupported_on_platform"] : []),
         ],
       };
     } finally {
@@ -953,8 +467,7 @@ export class ExecutionRunner implements ExecutionRunnerPort {
       return this.blocked(code, err instanceof Error ? err.message : String(err), req);
     }
 
-    const layered = resolveAttemptTimeouts(req);
-    const timeout_ms = layered.total_ms;
+    const timeout_ms = req.timeout_ms ?? 60_000;
     const max_output_bytes = req.max_output_bytes ?? 256_000;
     const ephemeral_home = createEphemeralHome(workspace);
     const env = scrubEnv(req.env_extra_allowlist, req.env, ephemeral_home, req.inherit_home);
@@ -1038,9 +551,7 @@ export class ExecutionRunner implements ExecutionRunnerPort {
     code: string,
     message: string,
     req: ExecutionRunnerRequest,
-    runId?: string,
   ): ExecutionRunnerResult {
-    const redacted = redactArgv(req.argv ?? [], req.secret_canaries);
     return {
       kind: "ExecutionRunnerResult",
       status: "blocked",
@@ -1050,56 +561,8 @@ export class ExecutionRunner implements ExecutionRunnerPort {
       stdout: "",
       stderr: message,
       duration_ms: 0,
-      argv: redacted,
+      argv: req.argv ?? [],
       cwd: req.cwd,
-      diagnostic: classifyExecutionDiagnostic({ status: "blocked", code, stderr: message }),
-      invocation: {
-        run_id: runId ?? req.run_id ?? `run-${randomUUID().slice(0, 12)}`,
-        executable: null,
-        executable_version: null,
-        argv_redacted: redacted,
-        cwd: req.cwd,
-        env_effective_keys: [],
-        env_allowlist: [...STRICT_ENV_ALLOWLIST, ...(req.env_extra_allowlist ?? []), "HOME"],
-        sandbox: {
-          used: false,
-          backend: "none",
-          unshare_net: req.unshare_net === true,
-          restrictions: [],
-          gaps: [],
-        },
-        pid: null,
-        pgid: null,
-        timestamps: {
-          spawned_at: null,
-          first_output_at: null,
-          exited_at: null,
-          collected_at: new Date().toISOString(),
-        },
-        output_capture: {
-          incremental: false,
-          stdout_bytes: 0,
-          stderr_bytes: 0,
-          storage_ref: null,
-          capture_error: null,
-        },
-        exit_code: null,
-        signal: null,
-        termination_reason: "blocked",
-        known_descendants: [],
-        descendant_scan_supported: false,
-        timeout_policy: resolveAttemptTimeouts(req),
-        cancel_policy: { method: "none", grace_ms: req.kill_grace_ms ?? 2_000, supported: false },
-        missing_fields: {
-          executable: `blocked:${code}`,
-          executable_version: `blocked:${code}`,
-          pid: "not_spawned",
-          pgid: "not_spawned",
-          spawned_at: "not_spawned",
-          first_output_at: "not_spawned",
-          exited_at: "not_spawned",
-        },
-      },
       limitations: [...LIMITATIONS],
     };
   }

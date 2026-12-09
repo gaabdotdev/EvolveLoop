@@ -18,8 +18,8 @@ export interface CliProbeResult {
 const CLI_CANDIDATES: Record<HarnessCliId, string[]> = {
   claude: ["claude"],
   codex: ["codex"],
-  antigravity: ["antigravity", "agent"],
-  "cursor-agent": ["agent", "cursor-agent"],
+  antigravity: ["agy", "antigravity"],
+  "cursor-agent": ["cursor-agent", "agent"],
 };
 
 export function probeHarnessCli(cliId: HarnessCliId): CliProbeResult {

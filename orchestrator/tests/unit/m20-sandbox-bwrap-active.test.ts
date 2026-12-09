@@ -1,6 +1,5 @@
 /**
  * M20 — Sandbox ativo: bwrap ON; workers sem acesso fora do repositório.
- * V5.1 M01: when bwrap is absent, classify as blocked_by_environment (not false PASS).
  */
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import fs from "node:fs/promises";
@@ -12,10 +11,8 @@ import { DefaultExecutionRunner } from "../../src/v3/execution-runner/index.js";
 import { SandboxManager } from "../../src/v3/sandbox/index.js";
 import { agentWorkspaceProfile } from "../../src/v3/security/index.js";
 import { probeHudEnvironment } from "../../src/v3/evolve-shell/hud-probes.js";
-import { itUnlessBlocked } from "../helpers/env-gate.js";
 
 const hasBwrap = isBwrapAvailable();
-const bwrapReq = [{ id: "bwrap", available: hasBwrap, detail: "bubblewrap binary" }];
 
 describe("M20 Sandbox bwrap ON", () => {
   let tmp: string;
@@ -28,7 +25,8 @@ describe("M20 Sandbox bwrap ON", () => {
     await fs.rm(tmp, { recursive: true, force: true });
   });
 
-  itUnlessBlocked(bwrapReq, "host probe: bwrap binary present → HUD sandbox ON", () => {
+  it("host probe: bwrap binary present → HUD sandbox ON", () => {
+    expect(hasBwrap, "host must have /usr/bin/bwrap for M20 proof").toBe(true);
     const probe = probeHudEnvironment(tmp);
     expect(probe.sandbox).toBe("ON");
     expect(probe.footer.sandbox).toBe("ON");
@@ -39,8 +37,7 @@ describe("M20 Sandbox bwrap ON", () => {
     expect(profile.require_os_sandbox).toBe(true);
   });
 
-  itUnlessBlocked(
-    bwrapReq,
+  it.runIf(hasBwrap)(
     "ExecutionRunner os_sandbox=require blocks read/write outside workspace",
     async () => {
       writeFileSync(path.join(tmp, "in-repo.txt"), "inside");
@@ -72,12 +69,13 @@ describe("M20 Sandbox bwrap ON", () => {
       expect(result.stdout).toContain("inside");
       expect(result.stdout).toContain("WORKSPACE_OK");
       expect(result.stdout).toMatch(/OUT_EC=[1-9]/);
+      // Outside write must not land on host
       expect(existsSync(`${outside}.w`)).toBe(false);
       expect(readFileSync(outside, "utf-8")).toBe("SECRET_OUTSIDE");
     },
   );
 
-  itUnlessBlocked(bwrapReq, "SandboxManager + agent profile blocks path outside repo", async () => {
+  it.runIf(hasBwrap)("SandboxManager + agent profile blocks path outside repo", async () => {
     const outside = path.join(os.homedir(), `m20-home-escape-${Date.now()}.txt`);
     const profile = agentWorkspaceProfile(tmp);
     expect(profile.require_os_sandbox).toBe(true);
@@ -95,17 +93,14 @@ describe("M20 Sandbox bwrap ON", () => {
     }
     expect(created).toBe(false);
     expect(`${res.stdout ?? ""}\n${res.stderr ?? ""}`).toMatch(/DENIED|No such file|Permission denied|pwned/i);
+    // If "pwned" appears it must be from the failed echo path, not a successful host write.
     if (existsSync(outside)) {
       await fs.rm(outside, { force: true });
       expect.fail("outside home path must not be writable from sandbox");
     }
   });
 
-  it.skipIf(hasBwrap)(
-    "[blocked_by_environment:bwrap] honesty: without bwrap cannot claim sandbox ON",
-    () => {
-      const probe = probeHudEnvironment(tmp);
-      expect(probe.sandbox).not.toBe("ON");
-    },
-  );
+  it.skipIf(hasBwrap)("FAIL honest: bwrap missing — cannot claim sandbox ON", () => {
+    expect(hasBwrap).toBe(true);
+  });
 });

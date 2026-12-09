@@ -13,6 +13,10 @@ import { defaultExecutionRunner, type ExecutionRunner } from "../execution-runne
 import { CursorCircuitAdapter, selectV0AgentAdapter } from "./cursor-adapter.js";
 import type { CircuitAgentAdapter, NormalizedAdapterResult } from "./adapter-types.js";
 import { runEvidenceValidator, type EvidenceValidatorResult } from "./evidence-validator.js";
+import {
+  backendToCircuitAdapter,
+  type OrchestratorBackend,
+} from "../backends/index.js";
 
 export interface CircuitTaskSpec {
   task_id: string;
@@ -37,6 +41,9 @@ export interface CircuitRunOptions {
   worktree_path?: string;
   runner?: ExecutionRunner;
   adapter?: CircuitAgentAdapter;
+  /** Optional V6.1 OrchestratorBackend — bridged into the V0 circuit when provided. */
+  backend?: OrchestratorBackend;
+  backend_model?: string;
   answers?: Array<string | undefined> | Record<string, string>;
   confirm_mso?: boolean;
   /** Skip heavy npm build/test; use lightweight validator commands. */
@@ -113,7 +120,11 @@ export async function runV0Circuit(opts: CircuitRunOptions): Promise<CircuitRunR
   ];
 
   const model_health = await probeV0ModelProviders();
-  const adapter = opts.adapter ?? (await selectV0AgentAdapter(runner));
+  const adapter =
+    opts.adapter ??
+    (opts.backend
+      ? backendToCircuitAdapter(opts.backend, { model: opts.backend_model })
+      : await selectV0AgentAdapter(runner));
   const adapterHealth = await adapter.healthCheck();
 
   const execWorkspace = opts.worktree_path

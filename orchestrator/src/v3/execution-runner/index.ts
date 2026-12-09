@@ -4,23 +4,7 @@ export type {
   ExecutionRunnerResult,
   ExecutionRunnerPort,
   ExecutionRunner,
-  AttemptTimeoutPolicy,
-  InvocationMetadata,
-  KnownDescendantRecord,
-  TerminationReason,
 } from "./types.js";
-export { resolveAttemptTimeouts } from "./types.js";
-export {
-  EXECUTION_DIAGNOSTIC_CODES,
-  classifyExecutionDiagnostic,
-  diagnoseProcessLiveness,
-  redactArgv,
-  type ExecutionDiagnosticCode,
-  type DiagnosticCategory,
-  type ExecutionDiagnostic,
-  type DiagnosticInput,
-  type ProcessLivenessState,
-} from "./diagnostics.js";
 export {
   ExecutionRunner as DefaultExecutionRunner,
   ExecutionRunnerError,

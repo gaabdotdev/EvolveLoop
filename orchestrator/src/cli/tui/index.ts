@@ -10,29 +10,6 @@ import type { EvolveShellOptions, EvolveShellResult } from "../../v3/evolve-shel
 import { runEvolveShell } from "../../v3/evolve-shell/repl.js";
 
 export { EvolveInkApp } from "./App.js";
-export {
-  Mascot,
-  SPRITE_ACTIVE,
-  SPRITE_IDLE,
-  SPRITE_ALERT,
-  MASCOT_COLLAPSE_COLUMNS,
-  MASCOT_INLINE_EMBLEM,
-  selectMascotSprite,
-  resolveMascotPalette,
-  colorForMascotChar,
-  tokenizeMascotLine,
-  type MascotState,
-  type MascotPalette,
-  type MascotProps,
-} from "./Mascot.js";
-export {
-  HeaderBreadcrumbs,
-  truncateObjective55,
-  invariantLedSymbol,
-  invariantLedColor,
-  type InvariantLed,
-  type InvariantLedStatus,
-} from "./HeaderBreadcrumbs.js";
 export { MultilineInput } from "./MultilineInput.js";
 export { pushInputHistory, INPUT_HISTORY_CAP } from "./input-history.js";
 export {

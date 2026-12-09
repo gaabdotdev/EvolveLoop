@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { probeHarnessCli } from "../adapters/drivers/cli-probe.js";
 import {
-  classifyExecutionDiagnostic,
   defaultExecutionRunner,
   type ExecutionRunner,
   type ExecutionRunnerResult,
@@ -32,11 +31,9 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
 
   async healthCheck(): Promise<AdapterHealth> {
     const checked_at = new Date().toISOString();
-    const cursorProbe = probeHarnessCli("cursor-agent");
-    const agyProbe = probeHarnessCli("antigravity");
-    const probe = cursorProbe.available ? cursorProbe : agyProbe;
+    const probe = probeHarnessCli("antigravity");
     const limitations = [
-      "V1 agent adapter — Antigravity/AGY (may bridge via cursor-agent)",
+      "V6.1 agent adapter — Antigravity/AGY (never falls back to Cursor)",
       "invoke requires EVOLVELOOP_HARNESS_CONSENT=true for real spawn",
       "All spawn routed through ExecutionRunner",
     ];
@@ -46,7 +43,7 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
         adapter_id: this.adapter_id,
         ok: false,
         code: "CLI_NOT_AVAILABLE",
-        message: "antigravity/cursor-agent not on PATH",
+        message: "agy/antigravity not on PATH (no silent fallback to cursor)",
         checked_at,
         limitations,
       };
@@ -57,8 +54,8 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
       ok: true,
       code: consentOk() ? "OK" : "OK_NEEDS_CONSENT",
       message: consentOk()
-        ? `antigravity bridge available at ${probe.path}`
-        : `CLI at ${probe.path}; set EVOLVELOOP_HARNESS_CONSENT=true to invoke`,
+        ? `antigravity (agy) available at ${probe.path}`
+        : `agy at ${probe.path}; set EVOLVELOOP_HARNESS_CONSENT=true to invoke`,
       cli_path: probe.path,
       checked_at,
       limitations,
@@ -79,18 +76,6 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
             : runner.status === "blocked"
               ? "blocked"
               : "failed";
-    const diagnostic =
-      runner.diagnostic ??
-      (status === "failed" || status === "timeout" || status === "blocked"
-        ? classifyExecutionDiagnostic({
-            status: runner.status,
-            code: runner.code,
-            exit_code: runner.exit_code,
-            signal: runner.signal,
-            stdout: runner.stdout,
-            stderr: runner.stderr,
-          })
-        : undefined);
     return {
       kind: "NormalizedAdapterResult",
       adapter_id: this.adapter_id,
@@ -109,26 +94,11 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
       cost_provenance: "UNAVAILABLE",
       limitations: [...runner.limitations, "token_usage_not_reported_by_cli"],
       raw_runner: runner,
-      diagnostic,
-      invocation: runner.invocation,
       ...meta,
     };
   }
 
-  async dryRun(req: AdapterInvokeRequest): Promise<NormalizedAdapterResult> {
-    const runnerResult = await this.runner.run({
-      argv: ["agy", "--workspace", req.workspace_path],
-      cwd: req.workspace_path,
-      workspace_root: req.workspace_path,
-      dry_run: true,
-    });
-    return this.normalizeResult(runnerResult);
-  }
-
   async invoke(req: AdapterInvokeRequest): Promise<NormalizedAdapterResult> {
-    if (req.dry_run) {
-      return this.dryRun(req);
-    }
     const health = await this.healthCheck();
     if (!health.ok || !health.cli_path) {
       return {
@@ -209,10 +179,7 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
       "-p",
       "--output-format",
       "text",
-      "--trust",
-      "--workspace",
-      req.workspace_path,
-      `Read ${promptPath} and complete the task.`,
+      `Read ${promptPath} and complete the task. Stay strictly inside ${req.workspace_path}.`,
     ];
 
     const runnerResult = await this.runner.run({
@@ -221,7 +188,7 @@ export class AntigravityCircuitAdapter implements CircuitAgentAdapter {
       workspace_root: req.workspace_path,
       timeout_ms: req.timeout_ms ?? 300_000,
       inherit_home: true,
-      env_extra_allowlist: ["HOME", "XDG_CONFIG_HOME", "CURSOR_API_KEY", "TERM"],
+      env_extra_allowlist: ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "TERM"],
       stdout_deny_patterns: [/api[_-]?key/i, /authorization:\s*bearer/i],
     });
 

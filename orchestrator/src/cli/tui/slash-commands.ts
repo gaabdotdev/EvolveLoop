@@ -1,7 +1,7 @@
 /**
  * Slash command parsing for the Ink TUI input.
- * Keeps SLASH_COMMANDS stable for backward compatibility while exposing
- * TUI_EXTRA_SLASH_COMMANDS (/contract, /grill, /provider, /cycles).
+ * P2-3: journey shortcuts + existing session helpers.
+ * V4.2: /config prefs · /history
  */
 
 export type SlashCommandId =
@@ -15,19 +15,13 @@ export type SlashCommandId =
   | "pause"
   | "cancel"
   | "delivery"
-  | "history"
-  | "contract"
-  | "grill"
-  | "provider"
-  | "cycles";
+  | "history";
 
-export interface SlashCommandDef {
+export const SLASH_COMMANDS: ReadonlyArray<{
   id: SlashCommandId;
   label: string;
   hint: string;
-}
-
-export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
+}> = [
   { id: "plan", label: "/plan", hint: "Mostrar Plan da Task" },
   { id: "approvals", label: "/approvals", hint: "Fila Approval pendente" },
   { id: "agents", label: "/agents", hint: "Agents no contexto (ou CLI)" },
@@ -45,21 +39,9 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
   { id: "clear", label: "/clear", hint: "Limpar histórico visual" },
 ];
 
-export const TUI_EXTRA_SLASH_COMMANDS: ReadonlyArray<SlashCommandDef> = [
-  { id: "contract", label: "/contract", hint: "Exibir Goal Contract ativo" },
-  { id: "grill", label: "/grill", hint: "Forçar auditoria Grill-Me" },
-  { id: "provider", label: "/provider", hint: "Alternar Ollama / API" },
-  { id: "cycles", label: "/cycles", hint: "Alternar verbosidade dos ciclos" },
-];
-
-export const ALL_SLASH_MENU_COMMANDS: ReadonlyArray<SlashCommandDef> = [
-  ...TUI_EXTRA_SLASH_COMMANDS,
-  ...SLASH_COMMANDS,
-];
-
 export type ParsedSlash =
   | { kind: "slash"; command: SlashCommandId; args: string }
-  | { kind: "partial"; prefix: string; matches: ReadonlyArray<SlashCommandDef> }
+  | { kind: "partial"; prefix: string; matches: typeof SLASH_COMMANDS }
   | { kind: "none" };
 
 /** Exact command after `/`, optional trailing args. */
@@ -76,7 +58,7 @@ export function parseSlashCommand(raw: string): ParsedSlash {
     return { kind: "partial", prefix: "", matches: [...SLASH_COMMANDS] };
   }
 
-  const exact = ALL_SLASH_MENU_COMMANDS.find((c) => c.id === name);
+  const exact = SLASH_COMMANDS.find((c) => c.id === name);
   if (exact) {
     return { kind: "slash", command: exact.id, args };
   }

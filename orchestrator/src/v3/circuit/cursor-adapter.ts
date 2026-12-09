@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { probeHarnessCli } from "../adapters/drivers/cli-probe.js";
 import {
-  classifyExecutionDiagnostic,
   defaultExecutionRunner,
   type ExecutionRunner,
   type ExecutionRunnerResult,
@@ -20,6 +19,7 @@ import type {
   NormalizedAdapterResult,
 } from "./adapter-types.js";
 import { harnessConsentGranted } from "../security/harness-consent.js";
+import { registerOwnedProcessSession } from "../lifecycle/run-controls.js";
 
 function consentOk(): boolean {
   return harnessConsentGranted();
@@ -77,18 +77,6 @@ export class CursorCircuitAdapter implements CircuitAgentAdapter {
             : runner.status === "blocked"
               ? "blocked"
               : "failed";
-    const diagnostic =
-      runner.diagnostic ??
-      (status === "failed" || status === "timeout" || status === "blocked"
-        ? classifyExecutionDiagnostic({
-            status: runner.status,
-            code: runner.code,
-            exit_code: runner.exit_code,
-            signal: runner.signal,
-            stdout: runner.stdout,
-            stderr: runner.stderr,
-          })
-        : undefined);
     return {
       kind: "NormalizedAdapterResult",
       adapter_id: this.adapter_id,
@@ -107,26 +95,11 @@ export class CursorCircuitAdapter implements CircuitAgentAdapter {
       cost_provenance: "UNAVAILABLE",
       limitations: [...runner.limitations, "token_usage_not_reported_by_cli"],
       raw_runner: runner,
-      diagnostic,
-      invocation: runner.invocation,
       ...meta,
     };
   }
 
-  async dryRun(req: AdapterInvokeRequest): Promise<NormalizedAdapterResult> {
-    const runnerResult = await this.runner.run({
-      argv: ["cursor-agent", "--workspace", req.workspace_path],
-      cwd: req.workspace_path,
-      workspace_root: req.workspace_path,
-      dry_run: true,
-    });
-    return this.normalizeResult(runnerResult);
-  }
-
   async invoke(req: AdapterInvokeRequest): Promise<NormalizedAdapterResult> {
-    if (req.dry_run) {
-      return this.dryRun(req);
-    }
     const health = await this.healthCheck();
     if (!health.ok || !health.cli_path) {
       return {
@@ -222,17 +195,12 @@ export class CursorCircuitAdapter implements CircuitAgentAdapter {
       `Read the prompt file at ${promptPath} and complete the assigned task. Stay strictly inside the workspace.`,
     );
 
-    const totalTimeoutMs = req.timeout_ms ?? 300_000;
     const runnerResult = await this.runner.run({
       argv: args,
       cwd: req.workspace_path,
       workspace_root: req.workspace_path,
       // cursor-agent cold path is typically ~70–90s; keep headroom for large worktrees
-      timeout_ms: totalTimeoutMs,
-      timeouts: {
-        total_ms: totalTimeoutMs,
-        spawn_boot_ms: Math.min(180_000, totalTimeoutMs),
-      },
+      timeout_ms: req.timeout_ms ?? 300_000,
       // Harness auth needs real HOME; still scrubbed — only allowlisted keys (V0-SEC-03).
       inherit_home: true,
       env_extra_allowlist: [
@@ -251,7 +219,19 @@ export class CursorCircuitAdapter implements CircuitAgentAdapter {
         "NO_PROXY",
       ],
       stdout_deny_patterns: [/api[_-]?key/i, /authorization:\s*bearer/i],
-      log_dir: req.log_dir ?? join(req.workspace_path, ".evolveloop", "v3", "process-logs"),
+      onSpawned: (identity) => {
+        registerOwnedProcessSession({
+          workspace: req.workspace_path,
+          work_id: req.work_id,
+          task_id: req.task_id,
+          session_id,
+          adapter_id: "cursor",
+          pid: identity.pid,
+          command: args,
+          prompt_path: promptPath,
+          limitations: ["circuit_cursor_registered"],
+        });
+      },
     });
 
     return this.normalizeResult(runnerResult, { session_id });

@@ -3,18 +3,15 @@
 # Ollama não é instalado: retrieval lexical usa o fallback BM25 (ADR-0005).
 # Nenhuma API key de vendor — vendor_http_cache_hit permanece NOT_MEASURED.
 #
-# V5.1 M01:
-# - StateDb usa node:sqlite (Node >=22.5)
-# - build explícito de dist/ ANTES de testes que consomem orchestrator/dist/cli/evolve.js
-# - matriz Node anunciada (22.x)
-# - host-capability (bwrap/cgroup) em job separado → blocked_by_environment quando ausente
-#   (nunca converter limitação ambiental em success falso)
+# Runtime policy (M1): StateDb uses node:sqlite (available since Node 22.5) and
+# better-sqlite3@13 requires node>=22. Contract: engines.node >=22.5.0.
 name: CI
 
 on:
   pull_request:
   push:
     branches:
+      - main
       - "release/**"
       - "cursor/**"
 
@@ -31,7 +28,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["22"]
+        # Minimum supported (node:sqlite) + current LTS line compatible with engines.
+        node-version: ["22", "24"]
     steps:
       - uses: actions/checkout@v4
 
@@ -73,13 +71,9 @@ jobs:
         working-directory: orchestrator
         run: npm ci
 
-      - name: Build orchestrator (dist/ required by integration CLI tests)
+      - name: npm test
         working-directory: orchestrator
-        run: npm run build
-
-      - name: npm test (unit+integration; bwrap gaps → blocked_by_environment skip)
-        working-directory: orchestrator
-        run: npm test -- --exclude 'tests/unit/v1-gate-prod.test.ts'
+        run: npm test
 
       - name: npm run test:bench
         working-directory: orchestrator
@@ -99,65 +93,4 @@ jobs:
         run: python3 scripts/v23/test_readiness.py
 
       - name: validate
-        run: bash docs/architecture/v2.2/scripts/validate-v22-tokens.sh
-
-  host-capability:
-    name: host-capability (bwrap/cgroup) — blocked_by_environment when unavailable
-    runs-on: ubuntu-latest
-    needs: []
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: orchestrator/package-lock.json
-
-      - name: Install + build orchestrator
-        working-directory: orchestrator
-        run: |
-          npm ci
-          npm run build
-
-      - name: Probe host capabilities
-        id: probe
-        working-directory: orchestrator
-        run: |
-          set +e
-          node -e "
-            const { execSync } = require('node:child_process');
-            let bwrap = false;
-            try { execSync('command -v bwrap', {stdio:'ignore'}); bwrap = true; } catch {}
-            console.log('bwrap_available=' + bwrap);
-            if (!bwrap) {
-              console.log('TEST_STATUS=blocked_by_environment');
-              console.log('reason=bwrap_missing_on_hosted_runner');
-            } else {
-              console.log('TEST_STATUS=run');
-            }
-          " | tee /tmp/host-cap-probe.txt
-          if grep -q 'TEST_STATUS=blocked_by_environment' /tmp/host-cap-probe.txt; then
-            echo "status=blocked_by_environment" >> "$GITHUB_OUTPUT"
-          else
-            echo "status=run" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Report blocked_by_environment (honest — not success)
-        if: steps.probe.outputs.status == 'blocked_by_environment'
-        run: |
-          echo "::notice title=host-capability::blocked_by_environment — bwrap/cgroup not available on this runner"
-          echo "Classification: blocked_by_environment (NOT passed, NOT failed as false capability proof)"
-          mkdir -p docs/v5.1
-          cat > /tmp/host-cap-result.json <<'EOF'
-          {"job":"host-capability","status":"blocked_by_environment","capability":["bwrap","cgroup"],"note":"Hosted runner lacks sandbox; do not treat as PASS"}
-          EOF
-          cat /tmp/host-cap-result.json
-          # Exit 0 so the workflow stays green, but status is explicitly blocked — not success.
-          exit 0
-
-      - name: Run host-capability tests
-        if: steps.probe.outputs.status == 'run'
-        working-directory: orchestrator
-        run: npx vitest run tests/unit/m20-sandbox-bwrap-active.test.ts tests/unit/v1-sec-01-bwrap-wrapper.test.ts
+        run: bash docs/architecture/v2.2/scripts/validate-v22-artifacts.sh

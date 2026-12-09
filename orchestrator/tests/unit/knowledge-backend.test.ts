@@ -139,9 +139,6 @@ describe("EvolveLoop profile boundary", () => {
   it("loads profiles/default.yaml when AGENTS_ROOT set", () => {
     process.env.AGENTS_ROOT = ROOT;
     delete process.env.KNOWLEDGE_BACKEND;
-    // Host install may export EVOLVELOOP_PROFILE_PATH (e.g. host-max) — isolate for repo default.
-    delete process.env.EVOLVELOOP_PROFILE_PATH;
-    delete process.env.MEGABRAIN_PROFILE_PATH;
     const p = loadMegaBrainProfile();
     expect(p.id).toBe("default");
     expect(p.knowledge.backend).toBe("wiki");

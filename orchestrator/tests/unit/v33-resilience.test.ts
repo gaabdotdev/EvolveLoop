@@ -39,9 +39,9 @@ describe("V3.3 resilience — worktree / cancel / parallel / battery", () => {
       criteria: [
         {
           id: "c1",
-          description: "V3.3 resilience recovers worktree and session state after interruption",
+          description: "ok",
           mandatory: true,
-          verification: [{ id: "v1", kind: "test", description: "Verify V3.3 resilience unit test passes" }],
+          verification: [{ id: "v1", kind: "test", description: "t" }],
           evidence_required: ["e1"],
         },
       ],

@@ -17,6 +17,8 @@ import {
   pingFreellmWithKey,
   pingOllamaLocal,
 } from "./provider-readiness.js";
+import { loadUserConfig } from "./user-config.js";
+import { runBackendSelectionWizard } from "../../cli/backend-wizard.js";
 import {
   attachKeybindings,
   attachSigint,
@@ -165,6 +167,23 @@ async function ensureProviderReadyClassic(
   bus: ShellEventBus,
   onAwaiting?: () => void,
 ): Promise<boolean> {
+  // V6.1: If no universal orchestration backend is configured yet, run selection wizard.
+  const userCfg = loadUserConfig();
+  if (!userCfg.effective) {
+    const res = await runBackendSelectionWizard({
+      io: {
+        write,
+        ask: (prompt) => withInputLock(bus, onAwaiting, () => ask(rl, prompt)),
+        askSecret: (prompt) => withInputLock(bus, onAwaiting, () => ask(rl, prompt)),
+      },
+    });
+    write(res.message);
+    if (!res.ok && res.remediation) {
+      write(`Fix: ${res.remediation}`);
+    }
+    return res.ok;
+  }
+
   const snap = probeProviderReadiness();
   if (!needsInlineProviderSetup(snap)) return true;
   write(`Provider readiness: ${snap.summary}`);

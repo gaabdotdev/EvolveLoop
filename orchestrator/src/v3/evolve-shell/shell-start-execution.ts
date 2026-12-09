@@ -1,33 +1,21 @@
 /**
  * Post–Grill-Me kickoff: when a Goal Contract is MSO-confirmed, "continuar/ok"
  * must start authorized execution — not re-enter Grill-Me.
+ *
+ * V6.1 (ADR-003): Resolves the active OrchestratorBackend via user-config +
+ * OrchestratorBackendRegistry (Cursor | Antigravity | OpenRouter | custom).
+ * Preserves ADR-002 (Core deterministic Single Ownership), ADR-V3-0008 (harness consent),
+ * and strict fail-closed semantics (no silent fallback to another backend).
  */
 
 import { randomUUID } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { CursorCircuitAdapter } from "../circuit/cursor-adapter.js";
-import type { CircuitAgentAdapter } from "../circuit/adapter-types.js";
-import { NativeAgentRuntime } from "../agent-runtime/loop.js";
-import { ToolBroker, buildWorkspaceAgentTools } from "../tool-broker/index.js";
-import { createDefaultPolicyBundle } from "../governance-foundation/policy.js";
 import {
-  createV1FreeLLMAPI,
-  OllamaModelProvider,
-  OpenRouterModelProvider,
-} from "../model-providers/index.js";
-import type { ModelProvider } from "../model-providers/types.js";
-import { redactSecrets } from "../environment/secrets.js";
-import {
-  resolveExecutionRuntime,
-  type ExternalAdapterCandidateInput,
-  type RuntimeResolutionResult,
-} from "../runtime-resolver/index.js";
-import {
-  classifyExecutionDiagnostic,
-  type ExecutionDiagnostic,
-} from "../execution-runner/diagnostics.js";
+  createDefaultBackendRegistry,
+  resolveActiveOrchestratorBackend,
+  type OrchestratorBackendRegistry,
+} from "../backends/index.js";
+import type { LoadUserConfigOptions } from "./user-config.js";
 import { defaultExecutionRunner } from "../execution-runner/index.js";
 import type { MsoState } from "../mso/states.js";
 import {
@@ -72,110 +60,70 @@ function transitionChain(
   }
 }
 
+function blockSession(
+  db: StateDb,
+  sessionId: string,
+  fencingToken: number,
+  holderId: string,
+  preReason: string,
+  valReason: string,
+  blockReason: string,
+): void {
+  db.transitionMso({
+    session_id: sessionId,
+    to: "WAITING_AGENTS",
+    fencing_token: fencingToken,
+    holder_id: holderId,
+    reason: preReason,
+  });
+  db.transitionMso({
+    session_id: sessionId,
+    to: "VALIDATING",
+    fencing_token: fencingToken,
+    holder_id: holderId,
+    reason: valReason,
+  });
+  db.transitionMso({
+    session_id: sessionId,
+    to: "BLOCKED",
+    fencing_token: fencingToken,
+    holder_id: holderId,
+    reason: blockReason,
+  });
+}
+
 export interface ShellStartExecutionResult {
   started: boolean;
   message_pt: string;
   mso_state?: string;
   goal_contract_id?: string;
   adapter_status?: string;
-  executor_id?: string;
-  executor_kind?: "native_runtime" | "external_adapter";
-  selection_reason?: string;
-  resolution?: RuntimeResolutionResult;
-  diagnostic?: ExecutionDiagnostic;
-  diagnostic_reason?: string;
-  diagnostic_detail?: string;
-  tokens_in?: number | null;
-  tokens_out?: number | null;
-  verification?: { command: string; exit_code: number };
-  sandbox_used?: boolean;
-  work_terminated?: boolean;
-  recoverable?: boolean;
-}
-
-function summarizeWorkspaceRoot(workspace: string): string {
-  try {
-    const entries = readdirSync(workspace, { withFileTypes: true })
-      .filter((e) => e.name !== ".git" && e.name !== "node_modules" && e.name !== ".evolveloop")
-      .slice(0, 40)
-      .map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
-    return entries.length > 0 ? entries.join(", ") : "(empty workspace)";
-  } catch {
-    return "(unavailable)";
-  }
-}
-
-function captureGitStatus(workspace: string): string {
-  if (!existsSync(resolve(workspace, ".git"))) return "";
-  const r = spawnSync("git", ["status", "--porcelain"], {
-    cwd: workspace,
-    encoding: "utf-8",
-    timeout: 3000,
-  });
-  return r.status === 0 ? (r.stdout ?? "").trim() : "";
-}
-
-async function resolveDefaultNativeProvider(
-  preferredExecutor?: string,
-): Promise<ModelProvider | undefined> {
-  if (preferredExecutor && preferredExecutor !== "native_agent_runtime") {
-    return undefined;
-  }
-  const requested = (process.env.EVOLVELOOP_NATIVE_PROVIDER ?? "").trim().toLowerCase();
-  const candidates: ModelProvider[] = [];
-  if (requested === "freellmapi") {
-    candidates.push(createV1FreeLLMAPI());
-  } else if (requested === "openrouter") {
-    candidates.push(new OpenRouterModelProvider());
-  } else if (requested === "ollama") {
-    candidates.push(new OllamaModelProvider());
-  } else {
-    candidates.push(
-      new OllamaModelProvider(),
-      createV1FreeLLMAPI(),
-      new OpenRouterModelProvider(),
-    );
-  }
-  for (const provider of candidates) {
-    try {
-      const h = await provider.healthCheck();
-      if (h.ok) return provider;
-    } catch {
-      /* ignore unreachable provider */
-    }
-  }
-  return undefined;
+  backend_id?: string;
+  execution_kind?: "cli_harness" | "api_runtime";
+  model_used?: string;
+  error_category?: string;
+  remediation?: string;
+  token_ledger_entry_id?: string;
 }
 
 /**
- * Start MSO + delegate the confirmed Goal Contract objective via canonical Runtime/Executor Resolver.
+ * Start MSO + delegate the confirmed Goal Contract objective via the configured
+ * Universal OrchestratorBackend.
  */
 export async function startAuthorizedExecution(opts: {
   workspace: string;
   write: (line: string) => void;
-  /** Stop after DELEGATING without invoking the live adapter (unit tests). */
+  /** Stop after DELEGATING without invoking the live backend (unit tests). */
   dry_run?: boolean;
   /**
-   * When consent is missing, ask the operator (interactive shell).
+   * When consent is missing for cli_harness backends, ask the operator (interactive shell).
    * Return true to grant+persist; false to abort before spawn.
    */
   requestConsent?: () => Promise<boolean>;
-  /** M01 — Optional native ModelProvider for NativeAgentRuntime path (no external CLI needed). */
-  native_provider?: ModelProvider;
-  /** M01 — Explicit preferred executor ("native_agent_runtime" | "cursor" | ...). No silent fallback. */
-  preferred_executor?: string;
-  /** M01 — Opt-in explicit fallback (default false). */
-  allow_explicit_fallback?: boolean;
-  /** M01 — Optional custom external adapter candidates (defaults to CursorCircuitAdapter). */
-  external_adapters?: Array<{ adapter: CircuitAgentAdapter; consented?: boolean; binary_available?: boolean }>;
-  /** Require workspace mutation or passing verification command for native runtime ok. */
-  require_workspace_evidence?: boolean;
-  /** Notify UI/caller as soon as executor is selected (before execution begins). */
-  onPhaseChange?: (info: {
-    executor_id: string;
-    executor_kind: "native_runtime" | "external_adapter";
-    sandbox_used: boolean;
-  }) => void;
+  /** Injectable backend registry for unit/integration tests. */
+  registry?: OrchestratorBackendRegistry;
+  /** Injectable user config options (e.g. temp config.json / env in tests). */
+  configOptions?: LoadUserConfigOptions;
 }): Promise<ShellStartExecutionResult> {
   const workspace = resolve(opts.workspace);
   const write = opts.write;
@@ -197,8 +145,7 @@ export async function startAuthorizedExecution(opts: {
       existing &&
       existing.state !== "INIT" &&
       existing.state !== "TRUE-FULL-PASS" &&
-      existing.state !== "BLOCKED" &&
-      existing.state !== "RECOVERING"
+      existing.state !== "BLOCKED"
     ) {
       return {
         started: false,
@@ -209,7 +156,9 @@ export async function startAuthorizedExecution(opts: {
     }
 
     write(`Iniciando execução autorizada para ${contract.goal_contract_id}…`);
-    write(`Objetivo: ${contract.objective.slice(0, 160)}${contract.objective.length > 160 ? "…" : ""}`);
+    write(
+      `Objetivo: ${contract.objective.slice(0, 160)}${contract.objective.length > 160 ? "…" : ""}`,
+    );
 
     const payload =
       contract.payload && typeof contract.payload === "object"
@@ -257,147 +206,158 @@ export async function startAuthorizedExecution(opts: {
         mso_state: "DELEGATING",
         goal_contract_id: contract.goal_contract_id,
         adapter_status: "dry_run",
-        work_terminated: false,
       };
     }
 
-    const runner = defaultExecutionRunner;
-    let consented = harnessConsentGranted();
-    if (consented) {
-      applyHarnessConsentEnv(true);
-    }
+    const registry =
+      opts.registry ??
+      createDefaultBackendRegistry({
+        runner: defaultExecutionRunner,
+        env: opts.configOptions?.env,
+        secretsPath: opts.configOptions?.secretsPath,
+        home: opts.configOptions?.home,
+      });
 
-    const preferredExecutor =
-      opts.preferred_executor ?? process.env.EVOLVELOOP_PREFERRED_EXECUTOR;
-    const nativeProvider =
-      opts.native_provider ??
-      (opts.external_adapters === undefined || preferredExecutor === "native_agent_runtime"
-        ? await resolveDefaultNativeProvider(preferredExecutor)
-        : undefined);
-
-    const externalCandidates: ExternalAdapterCandidateInput[] = (
-      opts.external_adapters ?? [{ adapter: new CursorCircuitAdapter(runner) }]
-    ).map((c) => ({
-      adapter: c.adapter,
-      consented: c.consented ?? consented,
-      binary_available: c.binary_available,
-    }));
-
-    let resolution = await resolveExecutionRuntime({
-      workspace_root: workspace,
-      work_id,
-      task_id,
-      preferred_executor: preferredExecutor,
-      allow_explicit_fallback: opts.allow_explicit_fallback,
-      native: nativeProvider ? { provider: nativeProvider } : undefined,
-      external_adapters: externalCandidates,
+    // Resolve active backend WITHOUT silent fallback.
+    const resolved = await resolveActiveOrchestratorBackend({
+      registry,
+      configOptions: opts.configOptions,
+      requireAvailable: false,
     });
 
-    // If consent is the only blocker for external execution and interactive requestConsent is provided, ask once.
-    if (!resolution.resolved && resolution.code === "CONSENT_REQUIRED" && !consented) {
-      write(
-        "Consentimento do harness em falta: o EvolveLoop não spawna adapter externo sem autorização explícita.",
+    if (!resolved.ok) {
+      blockSession(
+        db,
+        session.session_id,
+        lease.fencing_token,
+        holder_id,
+        "backend_resolve_fail_pre_wait",
+        "backend_config_invalid",
+        `backend:${resolved.code}`,
       );
-      if (opts.requestConsent) {
-        const ok = await opts.requestConsent();
-        if (ok) {
+      write(
+        `${formatSessionTransitionUi("BLOCKED")} (${resolved.code}: ${resolved.message})`,
+      );
+      write(`Ação corretiva: ${resolved.remediation}`);
+      return {
+        started: false,
+        message_pt: `Backend indisponível (${resolved.code}): ${resolved.message}. ${resolved.remediation}`,
+        mso_state: "BLOCKED",
+        goal_contract_id: contract.goal_contract_id,
+        adapter_status: resolved.code,
+        backend_id: resolved.backend_id,
+        error_category: resolved.category,
+        remediation: resolved.remediation,
+      };
+    }
+
+    const { backend, config } = resolved;
+
+    // Enforce ADR-V3-0008 harness consent ONLY for cli_harness backends
+    if (backend.execution_kind === "cli_harness") {
+      const env = opts.configOptions?.env ?? process.env;
+      if (!harnessConsentGranted(env)) {
+        write(
+          `Consentimento do harness em falta: o EvolveLoop não spawna ${backend.display_name} sem autorização explícita (EVOLVELOOP_HARNESS_CONSENT=true).`,
+        );
+        if (opts.requestConsent) {
+          const ok = await opts.requestConsent();
+          if (!ok) {
+            blockSession(
+              db,
+              session.session_id,
+              lease.fencing_token,
+              holder_id,
+              "consent_prompt_declined_pre",
+              "consent_declined",
+              "CONSENT_REQUIRED",
+            );
+            return {
+              started: false,
+              message_pt:
+                "Execução cancelada — sem consentimento. Diga 'continuar' de novo e aceite, ou grave harness_consent: true em ~/.config/evolveloop/config.yaml",
+              mso_state: "BLOCKED",
+              goal_contract_id: contract.goal_contract_id,
+              backend_id: backend.id,
+              execution_kind: backend.execution_kind,
+              error_category: "consent_required",
+            };
+          }
           const saved = persistHarnessConsent(true);
           write(`Consentimento gravado em ${saved.path} (chmod 600).`);
-          consented = true;
-          applyHarnessConsentEnv(true);
-          resolution = await resolveExecutionRuntime({
-            workspace_root: workspace,
-            work_id,
-            task_id,
-            preferred_executor: preferredExecutor,
-            allow_explicit_fallback: opts.allow_explicit_fallback,
-            native: nativeProvider ? { provider: nativeProvider } : undefined,
-            external_adapters: externalCandidates.map((c) => ({ ...c, consented: true })),
-          });
+        } else {
+          blockSession(
+            db,
+            session.session_id,
+            lease.fencing_token,
+            holder_id,
+            "consent_missing_noninteractive",
+            "consent_missing",
+            "CONSENT_REQUIRED",
+          );
+          return {
+            started: false,
+            message_pt:
+              "CONSENT_REQUIRED: defina EVOLVELOOP_HARNESS_CONSENT=true ou harness_consent: true em ~/.config/evolveloop/config.yaml, depois diga 'continuar'.",
+            mso_state: "BLOCKED",
+            goal_contract_id: contract.goal_contract_id,
+            backend_id: backend.id,
+            execution_kind: backend.execution_kind,
+            error_category: "consent_required",
+          };
         }
+      } else {
+        applyHarnessConsentEnv(true, env);
       }
     }
 
-    if (!resolution.resolved || !resolution.selected) {
-      const preWaitReason =
-        resolution.code === "CONSENT_REQUIRED"
-          ? opts.requestConsent
-            ? "consent_prompt_declined_pre"
-            : "consent_missing_noninteractive"
-          : "executor_resolution_failed";
-      const valReason =
-        resolution.code === "CONSENT_REQUIRED" ? "consent_missing" : "executor_unavailable";
-
-      db.transitionMso({
-        session_id: session.session_id,
-        to: "WAITING_AGENTS",
-        fencing_token: lease.fencing_token,
+    // Re-check health after consent check (fail-closed; no silent substitution)
+    const health = await backend.healthCheck();
+    if (!health.ok) {
+      blockSession(
+        db,
+        session.session_id,
+        lease.fencing_token,
         holder_id,
-        reason: preWaitReason,
-      });
-      db.transitionMso({
-        session_id: session.session_id,
-        to: "VALIDATING",
-        fencing_token: lease.fencing_token,
-        holder_id,
-        reason: valReason,
-      });
-      db.transitionMso({
-        session_id: session.session_id,
-        to: "BLOCKED",
-        fencing_token: lease.fencing_token,
-        holder_id,
-        reason: resolution.code,
-      });
-      const failedExecutor =
-        preferredExecutor ??
-        resolution.evaluations[0]?.executor_id ??
-        "none";
+        "backend_health_fail_pre_wait",
+        "backend_unavailable",
+        `backend:${health.code}`,
+      );
+      write(
+        `${formatSessionTransitionUi("BLOCKED")} (${health.code}: ${health.message})`,
+      );
+      if (health.remediation) {
+        write(`Ação corretiva: ${health.remediation}`);
+      }
       return {
         started: false,
-        message_pt:
-          resolution.code === "CONSENT_REQUIRED"
-            ? "CONSENT_REQUIRED: defina EVOLVELOOP_HARNESS_CONSENT=true ou harness_consent: true em ~/.config/evolveloop/config.yaml, depois diga 'continuar'."
-            : `Executor indisponível (${resolution.code}): ${resolution.selection_reason}. Session → bloqueada.`,
+        message_pt: `Backend '${backend.id}' indisponível (${health.code}): ${health.message}.${health.remediation ? ` ${health.remediation}` : ""}`,
         mso_state: "BLOCKED",
         goal_contract_id: contract.goal_contract_id,
-        adapter_status: resolution.code,
-        executor_id: failedExecutor,
-        selection_reason: resolution.selection_reason,
-        resolution,
-        diagnostic_reason: resolution.code,
-        diagnostic_detail: resolution.selection_reason,
-        sandbox_used: false,
-        work_terminated: false,
-        recoverable: true,
+        adapter_status: health.code,
+        backend_id: backend.id,
+        execution_kind: backend.execution_kind,
+        error_category: health.category,
+        remediation: health.remediation,
       };
     }
-
-    const selected = resolution.selected;
-    write(`Executor selecionado: ${selected.executor_id} (${selected.kind}) — ${resolution.selection_reason}`);
-    opts.onPhaseChange?.({
-      executor_id: selected.executor_id,
-      executor_kind: selected.kind,
-      sandbox_used: false,
-    });
 
     db.transitionMso({
       session_id: session.session_id,
       to: "WAITING_AGENTS",
       fencing_token: lease.fencing_token,
       holder_id,
-      reason: `delegated_to_${selected.kind}`,
+      reason: `delegated_to_${backend.id}`,
     });
-    write(`${formatSessionTransitionUi("WAITING_AGENTS")} (a delegar ao ${selected.executor_id})…`);
+    write(
+      `${formatSessionTransitionUi("WAITING_AGENTS")} (backend=${backend.id}${config.model ? ` · model=${config.model}` : ""} · kind=${backend.execution_kind})…`,
+    );
 
-    const rootSummary = summarizeWorkspaceRoot(workspace);
     const prompt = [
       `You are the EvolveLoop executor for an MSO-authorized Goal Contract.`,
       `goal_contract_id: ${contract.goal_contract_id}`,
       `work_id: ${work_id}`,
       `task_id: ${task_id}`,
-      `workspace: ${workspace}`,
-      `root_entries: ${rootSummary}`,
       ``,
       `## Objective`,
       contract.objective,
@@ -417,197 +377,47 @@ export async function startAuthorizedExecution(opts: {
           `- [${c.id ?? "?"}] ${c.description ?? ""}${c.mandatory ? " (mandatory)" : ""}`,
       ),
       ``,
-      `Use your workspace tools (list_files, read_file, edit_file/write_file, run_command) to implement the objective, run the project's verification (e.g. pytest/npm test), and stop when green.`,
+      `Implement the objective, run the project's verification (e.g. pytest/npm test), and stop when green.`,
     ].join("\n");
 
-    let execStatus: "ok" | "blocked" | "failed" | "timeout" | "cancelled" = "failed";
-    let execCode = "UNKNOWN_FAILURE";
-    let execMessage = "";
-    let exitCode: number | null = null;
-    let durationMs = 0;
-    let tokensIn: number | null = null;
-    let tokensOut: number | null = null;
-    let verification: { command: string; exit_code: number } | undefined;
-    let costUsd: number | null = null;
-    let costProvenance: "reported" | "estimated" | "UNAVAILABLE" = "UNAVAILABLE";
-    let diagnostic: ExecutionDiagnostic | undefined;
+    const execResult = await backend.execute({
+      work_id,
+      task_id,
+      prompt,
+      workspace_path: workspace,
+      model: config.model,
+      timeout_ms: 600_000,
+      force_tools: true,
+      backend_params: config.backend_params,
+      policy_context: {
+        goal_contract_id: contract.goal_contract_id,
+        require_verification: true,
+      },
+    });
 
-    if (selected.kind === "native_runtime" && selected.native_provider) {
-      const runtime = new NativeAgentRuntime();
-      const broker = new ToolBroker({ workspace_root: workspace });
-      const basePolicy = createDefaultPolicyBundle(workspace);
-      const workspacePolicy = {
-        ...basePolicy,
-        filesystem: { ...basePolicy.filesystem, default_write: "allow" as const },
-        shell: { default: "allow" as const },
-        approval_required_actions: [],
-      };
-      const tools = buildWorkspaceAgentTools(broker, workspacePolicy);
-      const beforeGitStatus = captureGitStatus(workspace);
-
-      const loopRes = await runtime.executeTask(prompt, {
-        work_id,
-        task_id,
-        model_provider: selected.native_provider,
-        acceptance_criteria: criteria.map((c) => c.description ?? "").filter(Boolean),
-        tools,
-        policy: workspacePolicy,
-        onStep: (step) => {
-          const argHint =
-            step.action.type === "tool_call" && step.action.tool_args?.path
-              ? `(${String(step.action.tool_args.path)})`
-              : step.action.type === "tool_call" && step.action.tool_args?.command
-                ? `(${String(step.action.tool_args.command).slice(0, 40)})`
-                : "";
-          const label =
-            step.action.type === "tool_call"
-              ? `${step.action.tool_name || "tool"}${argHint}`
-              : step.action.type;
-          const obsErr =
-            step.observation &&
-            typeof step.observation === "object" &&
-            "error" in (step.observation as Record<string, unknown>)
-              ? `error(${String((step.observation as Record<string, unknown>).error)})`
-              : "ok";
-          write(`[turn ${step.step_number}] ${label} -> ${obsErr}`);
-        },
-      });
-
-      const afterGitStatus = captureGitStatus(workspace);
-      const wroteFile = loopRes.steps.some(
-        (s) =>
-          s.action.type === "tool_call" &&
-          (s.action.tool_name === "write_file" || s.action.tool_name === "edit_file") &&
-          s.observation &&
-          typeof s.observation === "object" &&
-          !("error" in (s.observation as Record<string, unknown>)),
-      );
-      const passedVerify = loopRes.steps.some(
-        (s) =>
-          s.action.type === "tool_call" &&
-          s.action.tool_name === "run_command" &&
-          s.observation &&
-          typeof s.observation === "object" &&
-          (s.observation as { exitCode?: number }).exitCode === 0,
-      );
-      const gitChanged = afterGitStatus !== "" && afterGitStatus !== beforeGitStatus;
-      const requireEvidence = opts.require_workspace_evidence ?? !opts.native_provider;
-
-      const formatTraceStep = (s: (typeof loopRes.steps)[number]) => {
-        const act =
-          s.action.type === "tool_call"
-            ? s.action.tool_name || "unknown_tool"
-            : s.action.type;
-        const obsErr =
-          s.observation &&
-          typeof s.observation === "object" &&
-          "error" in (s.observation as Record<string, unknown>)
-            ? `error(${String((s.observation as Record<string, unknown>).error)})`
-            : "ok";
-        return `turn ${s.step_number}: ${act} -> ${obsErr}`;
-      };
-      const traceSteps =
-        loopRes.steps.length <= 8
-          ? loopRes.steps.map(formatTraceStep)
-          : [
-              ...loopRes.steps.slice(0, 3).map(formatTraceStep),
-              "...",
-              ...loopRes.steps.slice(-5).map(formatTraceStep),
-            ];
-      const turnTrace = traceSteps.join("; ");
-      const runtimeSummary = `provider=${loopRes.provider_id ?? selected.native_provider.provider_id}/${loopRes.model ?? "default"} turns=${loopRes.total_iterations} total_tool_calls=${loopRes.total_tool_calls}${turnTrace ? ` trace=[${turnTrace}]` : ""}${loopRes.last_raw_output ? ` raw_sample=${loopRes.last_raw_output.slice(0, 300)}` : ""}`;
-
-      if (loopRes.ok && requireEvidence && !wroteFile && !gitChanged && !passedVerify) {
-        execStatus = "failed";
-        execCode = "NO_WORKSPACE_CHANGES";
-        execMessage = `${runtimeSummary}\n${(loopRes.output || loopRes.message || "").slice(0, 300)}`;
-        diagnostic = classifyExecutionDiagnostic({
-          status: "failed",
-          code: "NO_WORKSPACE_CHANGES",
-          stderr: execMessage,
-        });
-      } else {
-        execStatus = loopRes.ok
-          ? "ok"
-          : loopRes.status === "timed_out"
-            ? "timeout"
-            : "failed";
-        execCode = loopRes.code;
-        execMessage = loopRes.ok
-          ? loopRes.output || loopRes.message
-          : `${runtimeSummary}\n${loopRes.output || loopRes.message}`;
-        if (!loopRes.ok) {
-          diagnostic = classifyExecutionDiagnostic({
-            status: execStatus,
-            code: loopRes.code,
-            stderr: execMessage,
-          });
-        }
-      }
-      durationMs = loopRes.duration_ms;
-      tokensIn = loopRes.tokens_in ?? loopRes.total_tokens;
-      tokensOut = loopRes.tokens_out ?? 0;
-      if (loopRes.ok && loopRes.verification && loopRes.verification.exit_code === 0) {
-        verification = {
-          command: loopRes.verification.command,
-          exit_code: loopRes.verification.exit_code,
-        };
-      }
-    } else if (selected.external_adapter) {
-      const adapter_result = await selected.external_adapter.invoke({
-        work_id,
-        task_id,
-        prompt,
-        workspace_path: workspace,
-        timeout_ms: 600_000,
-        force_tools: true,
-      });
-      execStatus = adapter_result.status;
-      execCode = adapter_result.code;
-      execMessage = adapter_result.message;
-      exitCode = adapter_result.exit_code;
-      durationMs = adapter_result.duration_ms;
-      tokensIn = adapter_result.tokens_in ?? null;
-      tokensOut = adapter_result.tokens_out ?? null;
-      costUsd = adapter_result.cost_usd ?? null;
-      costProvenance = adapter_result.cost_provenance ?? "UNAVAILABLE";
-      diagnostic =
-        adapter_result.diagnostic ??
-        (execStatus !== "ok"
-          ? classifyExecutionDiagnostic({
-              status: execStatus,
-              code: execCode,
-              exit_code: exitCode,
-              stdout: adapter_result.stdout,
-              stderr: adapter_result.stderr,
-            })
-          : undefined);
-    }
-
-    db.recordTokenLedger({
+    const ledgerEntry = db.recordTokenLedger({
       work_id,
       task_id,
       goal_contract_id: contract.goal_contract_id,
       subsystem: "shell.authorized_execution",
-      adapter_id: selected.executor_id,
-      tokens_in: tokensIn,
-      tokens_out: tokensOut,
-      latency_ms: durationMs,
-      cost_usd: costUsd,
-      cost_provenance: costProvenance,
-      status: execStatus,
+      provider_id: backend.id,
+      adapter_id: backend.id,
+      model_requested: execResult.model_requested ?? config.model,
+      model_served: execResult.model_served,
+      tokens_in: execResult.tokens_in ?? null,
+      tokens_out: execResult.tokens_out ?? null,
+      latency_ms: execResult.duration_ms ?? null,
+      cost_usd: execResult.cost_usd ?? null,
+      cost_provenance: execResult.cost_provenance ?? "UNAVAILABLE",
+      status: execResult.status,
       payload: {
-        code: execCode,
-        message: execMessage,
-        exit_code: exitCode,
-        executor_kind: selected.kind,
-        selection_reason: resolution.selection_reason,
-        discarded_alternatives: resolution.discarded_alternatives.map((d) => ({
-          executor_id: d.executor_id,
-          stage_failed: d.stage_failed,
-          code: d.code,
-        })),
-        diagnostic,
+        execution_kind: execResult.execution_kind,
+        code: execResult.code,
+        error_category: execResult.error_category ?? null,
+        message: execResult.message,
+        exit_code: execResult.exit_code,
+        session_id: execResult.session_id,
+        evidence_meta: execResult.evidence_meta ?? null,
       },
     });
 
@@ -616,96 +426,59 @@ export async function startAuthorizedExecution(opts: {
       to: "VALIDATING",
       fencing_token: lease.fencing_token,
       holder_id,
-      reason: "adapter_returned",
+      reason: "backend_returned",
     });
     write(
-      `${formatSessionTransitionUi("VALIDATING")} (executor=${selected.executor_id} status=${execStatus})`,
+      `${formatSessionTransitionUi("VALIDATING")} (backend=${backend.id} status=${execResult.status})`,
     );
 
-    if (execStatus === "ok") {
-      const terminalMsoState: MsoState =
-        verification && verification.exit_code === 0 ? "TRUE-FULL-PASS" : "BLOCKED";
-      db.transitionMso({
-        session_id: session.session_id,
-        to: terminalMsoState,
-        fencing_token: lease.fencing_token,
-        holder_id,
-        reason:
-          terminalMsoState === "TRUE-FULL-PASS"
-            ? "verified_run_command_pass"
-            : "unverified_missing_verification",
-      });
+    if (execResult.status === "ok") {
+      // ADR-002 golden rule: backend ok ≠ TRUE-FULL-PASS without Evidence Validator.
       write(
-        terminalMsoState === "TRUE-FULL-PASS"
-          ? `Delegação concluída e verificada (${verification!.command}, exit 0).`
-          : "Delegação concluída com status ok, mas sem evidência de verificação (objetivo não validado).",
+        "Delegação concluída com status ok. Session concluída (verificada) exige Evidence Validator (não declarado só por prosa do modelo/agente).",
       );
-      write(`Executor: ${selected.executor_id} · ${execMessage}`);
+      write(
+        `Backend: ${backend.id} (${backend.execution_kind})${execResult.model_served ? ` · model=${execResult.model_served}` : ""} · ${execResult.message}`,
+      );
       return {
         started: true,
         message_pt:
-          terminalMsoState === "TRUE-FULL-PASS"
-            ? "Execução autorizada concluída e verificada."
-            : "Execução autorizada devolvida sem verificação (objetivo não validado).",
-        mso_state: terminalMsoState,
+          "Execução autorizada devolvida (Session: validando). Revise o diff e rode testes/validação se necessário.",
+        mso_state: "VALIDATING",
         goal_contract_id: contract.goal_contract_id,
-        adapter_status: execStatus,
-        executor_id: selected.executor_id,
-        executor_kind: selected.kind,
-        selection_reason: resolution.selection_reason,
-        resolution,
-        tokens_in: tokensIn,
-        tokens_out: tokensOut,
-        verification,
-        sandbox_used: false,
-        work_terminated: false,
+        adapter_status: execResult.status,
+        backend_id: backend.id,
+        execution_kind: backend.execution_kind,
+        model_used: execResult.model_served ?? execResult.model_requested,
+        token_ledger_entry_id: ledgerEntry.entry_id,
       };
     }
 
-    // M01: Attempt failure (EXIT_NONZERO / TIMEOUT) does NOT terminate the Master Work when recoverable,
-    // and we do NOT transition to RECOVERING without an active supervisor/recovery loop.
-    const recoverable = diagnostic?.recoverable ?? true;
-    const rootCause =
-      diagnostic?.root_cause_code && diagnostic.root_cause_code !== "UNKNOWN_FAILURE"
-        ? diagnostic.root_cause_code
-        : execCode;
-    const diagnostic_reason = `${rootCause}${exitCode !== null ? ` (exit ${exitCode})` : ""}`;
-    const diagnostic_detail = redactSecrets(execMessage || "");
     db.transitionMso({
       session_id: session.session_id,
       to: "BLOCKED",
       fencing_token: lease.fencing_token,
       holder_id,
-      reason: `adapter:${execCode}:${rootCause}`,
+      reason: `backend:${execResult.code}`,
     });
-    const finalMsoState: MsoState = "BLOCKED";
     write(
-      `${formatSessionTransitionUi(finalMsoState)} (${execCode} -> ${rootCause}: ${diagnostic_detail})`,
+      `${formatSessionTransitionUi("BLOCKED")} (${execResult.code}: ${execResult.message})`,
     );
-    const hint =
-      execCode === "CONSENT_REQUIRED"
-        ? " Autorize o harness (sim no prompt) ou config.yaml e diga 'continuar' de novo."
-        : recoverable
-          ? " Master Work preservado (BLOCKED recuperável)."
-          : "";
+    if (execResult.remediation) {
+      write(`Ação corretiva: ${execResult.remediation}`);
+    }
     return {
       started: true,
-      message_pt: `Tentativa falhou (${execCode}, causa=${rootCause}).${hint}`,
-      mso_state: finalMsoState,
+      message_pt: `Execução bloqueada pelo backend '${backend.id}': ${execResult.code}.${execResult.remediation ? ` ${execResult.remediation}` : ""}`,
+      mso_state: "BLOCKED",
       goal_contract_id: contract.goal_contract_id,
-      adapter_status: execStatus,
-      executor_id: selected.executor_id,
-      executor_kind: selected.kind,
-      selection_reason: resolution.selection_reason,
-      resolution,
-      diagnostic,
-      diagnostic_reason,
-      diagnostic_detail,
-      tokens_in: tokensIn,
-      tokens_out: tokensOut,
-      sandbox_used: false,
-      work_terminated: false,
-      recoverable,
+      adapter_status: execResult.status,
+      backend_id: backend.id,
+      execution_kind: backend.execution_kind,
+      model_used: execResult.model_requested,
+      error_category: execResult.error_category,
+      remediation: execResult.remediation,
+      token_ledger_entry_id: ledgerEntry.entry_id,
     };
   } finally {
     db.close();

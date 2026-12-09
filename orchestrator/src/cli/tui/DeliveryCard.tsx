@@ -22,10 +22,6 @@ export interface DeliveryCardProps {
   verification?: { command: string; exit_code: number };
   tokens_mso?: number;
   tokens_workers?: number;
-  executor_id?: string;
-  executor_kind?: string;
-  diagnostic_reason?: string;
-  diagnostic_detail?: string;
   onNewTask: () => void;
   onQuit: () => void;
   focus?: boolean;
@@ -41,24 +37,8 @@ export function gitDiffStat(workspace: string): string {
   if (r.status !== 0) {
     return "(sem diff ou não é um repositório git)";
   }
-  const diffOut = (r.stdout ?? "").trim();
-  const st = spawnSync("git", ["status", "--porcelain"], {
-    cwd: workspace,
-    encoding: "utf-8",
-    timeout: 5000,
-  });
-  const untracked =
-    st.status === 0
-      ? (st.stdout ?? "")
-          .split(/\r?\n/)
-          .map((l) => l.trimEnd())
-          .filter((l) => l.startsWith("?? "))
-          .map((l) => l.slice(3).trim())
-          .filter((p) => p && !p.startsWith(".evolveloop/") && p !== ".evolveloop")
-          .map((p) => ` + ${p} (untracked)`)
-      : [];
-  const parts = [diffOut, ...untracked].filter(Boolean);
-  return parts.join("\n") || "(sem alterações)";
+  const out = (r.stdout ?? "").trim();
+  return out || "(sem alterações)";
 }
 
 export function gitDiffFull(workspace: string): string {
@@ -78,10 +58,6 @@ export function DeliveryCard({
   verification,
   tokens_mso,
   tokens_workers,
-  executor_id,
-  executor_kind,
-  diagnostic_reason,
-  diagnostic_detail,
   onNewTask,
   onQuit,
   focus = true,
@@ -95,10 +71,6 @@ export function DeliveryCard({
     verification,
     tokens_mso,
     tokens_workers,
-    executor_id,
-    executor_kind,
-    diagnostic_reason,
-    diagnostic_detail,
   });
   const statusColor = deliveryStatusColor(status);
   const pad = narrowCardPadding(narrow);
@@ -134,15 +106,6 @@ export function DeliveryCard({
       </Text>
       <Text dimColor>{view.process_outcome_line}</Text>
       <Text dimColor>{view.objective_validated_line}</Text>
-      {view.executor_line ? <Text>{view.executor_line}</Text> : null}
-      {view.reason_line ? <Text color={statusColor}>{view.reason_line}</Text> : null}
-      {view.detail_lines
-        ? view.detail_lines.map((l, i) => (
-            <Text key={`dt-${i}`} dimColor>
-              {l}
-            </Text>
-          ))
-        : null}
       <Box flexDirection="column" marginTop={1}>
         <Text dimColor>Arquivos alterados</Text>
         {view.diff_stat.split("\n").map((l, i) => (

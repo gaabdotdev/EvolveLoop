@@ -91,8 +91,6 @@ Manual install helpers: `scripts/install-agents-global.sh`, `agent-setup/` (decl
 
 ### Environment (portable)
 
-Copy [`agents.env.example`](agents.env.example) → `~/.cursor/agents.env` (or let `scripts/install-agents-global.sh` generate it). Keep API keys in `~/.config/evolveloop/secrets.env` (0600), not in `agents.env`.
-
 | Variable | Role |
 |----------|------|
 | `WIKI_ROOT` | Canonical Wiki vault path |
@@ -101,8 +99,6 @@ Copy [`agents.env.example`](agents.env.example) → `~/.cursor/agents.env` (or l
 | `AGENTS_ROOT` | Repo root for global skill/agent install |
 | `ORCHESTRATOR_ROOT` | Path to `orchestrator/` when using the engine |
 | `EVOLVELOOP_PROFILE_PATH` | Optional profile file override |
-| `EVOLVELOOP_HARNESS_CONSENT` | Real harness spawn (`true`; or `config.yaml`) |
-| `EVOLVELOOP_AGENT_HANDLES` | Override Agent Handles on/off |
 
 External Wiki CLI module (when used): `WIKI_CLI_MODULE` — implementation detail of the vault tooling; **not** a public product identity.
 

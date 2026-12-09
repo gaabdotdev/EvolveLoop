@@ -4,7 +4,7 @@
 
 import type { SandboxProfile } from "../security/types.js";
 
-export type SandboxBackendId = "bubblewrap" | "unavailable";
+export type SandboxBackendId = "docker" | "bubblewrap" | "unavailable";
 
 export type SandboxAvailability =
   | { available: true; backend_id: SandboxBackendId; version_hint?: string; notes: string[] }

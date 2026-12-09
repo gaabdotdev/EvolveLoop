@@ -11,7 +11,6 @@ import type {
   GoalContractCreateInput,
 } from "./types.js";
 import { evaluateTrueFullPass } from "./types.js";
-import { refusePlaceholderCriteria } from "./criteria-honesty.js";
 
 export class GoalContractError extends Error {
   constructor(
@@ -59,16 +58,8 @@ export class GoalContractStore {
         `goal contract '${input.goal_contract_id}' already exists; use revise()`,
       );
     }
-    const { kept, refused } = refusePlaceholderCriteria(input.criteria);
-    if (refused.length && kept.length === 0 && input.criteria.length > 0) {
-      // Explicit empty criteria is allowed (criteria_undefined); all-placeholder is refused.
-      throw new GoalContractError(
-        "PLACEHOLDER_CRITERIA",
-        `refused placeholder criteria: ${refused.map((r) => r.id).join(",")}`,
-      );
-    }
     const ts = nowIso();
-    const criteria: AcceptanceCriterion[] = kept.map((c) => ({
+    const criteria: AcceptanceCriterion[] = input.criteria.map((c) => ({
       ...c,
       state: c.state ?? "NOT_STARTED",
       evidence_ids: [],

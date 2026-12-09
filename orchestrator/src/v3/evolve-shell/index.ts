@@ -58,12 +58,17 @@ export {
   writeCredentialsSecure,
   buildReadinessReport,
   defaultReadinessPrefs,
+  prefsForHandles,
+  formatAgentHandlesChoicePrompt,
+  detectMuxBackend,
+  HANDLES_ON_NO_BACKEND_WARNING,
   DEFAULT_LIMITS,
   type FirstRunSetupInput,
   type ReadinessReport,
   type ReadinessPrefs,
   type ProbeResult,
   type ConcurrencyLimits,
+  type MuxBackendPresence,
 } from "./first-run-setup.js";
 
 export {
@@ -137,3 +142,24 @@ export {
   renderSessionFooter,
   type BuildBannerExtras,
 } from "./hud.js";
+
+export {
+  USER_CONFIG_SCHEMA_VERSION,
+  defaultUserConfigPath,
+  inferExecutionKind,
+  defaultCredentialEnvVarForBackend,
+  writeSecretVarSecure,
+  readSecretVarFromFile,
+  resolveSecretVar,
+  saveUserConfig,
+  loadUserConfig,
+  updateUserConfigModel,
+  sanitizeConfigForDisplay,
+  type KnownBackendId,
+  type OrchestratorBackendId,
+  type BackendExecutionKind,
+  type CredentialReference,
+  type UserOrchestratorConfig,
+  type LoadUserConfigOptions,
+  type LoadedUserConfigResult,
+} from "./user-config.js";

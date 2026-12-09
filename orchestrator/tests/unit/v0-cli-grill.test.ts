@@ -182,8 +182,9 @@ describe("V0-GRILL + V0-CLI", () => {
     expect(after.state_db_exists).toBe(true);
     expect(after.contracts_count).toBeGreaterThanOrEqual(1);
     expect(after.latest_mso_session?.session_id).toBe("mso-resume-1");
+    // V4.3 product copy: Session (EN token), not legacy "Sessão MSO".
     expect(after.message_pt).toMatch(
-      /Sessão MSO reconhecida|Session reconhecida|Projeto inicializado|Workspace inicializado/,
+      /Session reconhecida|Workspace inicializado|Projeto inicializado/,
     );
   });
 

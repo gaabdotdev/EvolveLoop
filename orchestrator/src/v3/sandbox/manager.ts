@@ -3,6 +3,7 @@
  */
 
 import { BubblewrapBackend } from "./backends/bubblewrap.js";
+import { DockerSandboxBackend } from "./backends/docker.js";
 import { UnavailableSandboxBackend } from "./backends/unavailable.js";
 import type {
   SandboxAvailability,
@@ -17,7 +18,11 @@ export class SandboxManager {
   private readonly backends: SandboxBackend[];
 
   constructor(backends?: SandboxBackend[]) {
-    this.backends = backends ?? [new BubblewrapBackend(), new UnavailableSandboxBackend()];
+    this.backends = backends ?? [
+      new DockerSandboxBackend(),
+      new BubblewrapBackend(),
+      new UnavailableSandboxBackend(),
+    ];
   }
 
   status(): {

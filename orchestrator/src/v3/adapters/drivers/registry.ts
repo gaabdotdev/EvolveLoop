@@ -1,11 +1,18 @@
 import type { AdapterId } from "../types.js";
+import { BlockedAdapterDriver } from "./blocked.js";
 import { CursorJobsAdapterDriver } from "./cursor-jobs.js";
 import { CliProcessAdapterDriver } from "./cli-process.js";
 import { probeHarnessCli } from "./cli-probe.js";
 import type { AgentAdapterDriver } from "./types.js";
 
 function claudeDriver(): AgentAdapterDriver {
-  // Always CliProcess — dry-run must work without CLI on PATH (V5.1 M01-E).
+  const probe = probeHarnessCli("claude");
+  if (!probe.available) {
+    return new BlockedAdapterDriver(
+      "claude-code",
+      "claude CLI not on PATH — install Claude Code or use dry-path after install",
+    );
+  }
   return new CliProcessAdapterDriver({
     adapter_id: "claude-code",
     cli_id: "claude",
@@ -19,12 +26,15 @@ function claudeDriver(): AgentAdapterDriver {
       "Claude Code CLI bridge (print mode)",
       "Does not claim IDE session injection or full permission mediation",
       "Cancel only for Core-owned spawned PIDs (process-sessions)",
-      "dry-run writes prompt without requiring claude on PATH; real spawn needs CLI + consent",
     ],
   });
 }
 
 function codexDriver(): AgentAdapterDriver {
+  const probe = probeHarnessCli("codex");
+  if (!probe.available) {
+    return new BlockedAdapterDriver("codex", "codex CLI not on PATH");
+  }
   return new CliProcessAdapterDriver({
     adapter_id: "codex",
     cli_id: "codex",
@@ -35,60 +45,41 @@ function codexDriver(): AgentAdapterDriver {
     notes: [
       "Codex CLI bridge — args are best-effort; validate against installed Codex version",
       "Cancel only for Core-owned spawned PIDs",
-      "dry-run writes prompt without requiring codex on PATH; real spawn needs CLI + consent",
     ],
   });
 }
 
 function antigravityDriver(): AgentAdapterDriver {
-  // Prefer cursor-agent (`agent`) when present — prior argv `--prompt-file` was invalid for it.
-  const cursorProbe = probeHarnessCli("cursor-agent");
-  const probe = cursorProbe.available ? cursorProbe : probeHarnessCli("antigravity");
-  const isCursorAgent =
-    probe.available &&
-    (probe.cli_id === "cursor-agent" ||
-      (probe.path?.endsWith("/agent") ?? false) ||
-      (probe.path?.endsWith("/cursor-agent") ?? false));
-  // cli_id selects probe target inside CliProcess; default antigravity when neither present.
-  const cliId = isCursorAgent ? "cursor-agent" : "antigravity";
+  // V6.1: Never silently fall back to cursor-agent for Antigravity.
+  const probe = probeHarnessCli("antigravity");
+  if (!probe.available) {
+    return new BlockedAdapterDriver(
+      "antigravity",
+      "agy/antigravity CLI not on PATH (no silent fallback to cursor)",
+    );
+  }
   return new CliProcessAdapterDriver({
     adapter_id: "antigravity",
-    cli_id: cliId,
+    cli_id: "antigravity",
     buildArgs: (promptPath, request) => {
-      if (isCursorAgent) {
-        const workspace = request.workspace_path;
-        const args = [
-          "-p",
-          "--output-format",
-          "text",
-          // Workspace trust for non-interactive disposable fixtures — NOT authentication.
-          // Auth is session-based (`agent login` / `agent status`) or CURSOR_API_KEY.
-          "--trust",
-        ];
-        if (request.cli_mode === "ask" || request.cli_mode === "plan") {
-          args.push("--mode", request.cli_mode);
-        }
-        // Tool permission for consented live engineering (npm/git). Not auth.
-        if (request.force_tools !== false && request.cli_mode !== "ask" && request.cli_mode !== "plan") {
-          args.push("--force");
-        }
-        if (workspace) {
-          args.push("--workspace", workspace);
-        }
-        args.push(
-          `Read the EvolveLoop handoff prompt at ${promptPath} and complete the assigned task. Stay strictly inside the workspace. Do not modify files outside it.`,
-        );
-        return args;
+      const args = ["-p", "--output-format", "text"];
+      if (request.cli_mode === "plan") {
+        args.push("--mode", "plan");
+      } else if (request.force_tools !== false && request.cli_mode !== "ask") {
+        args.push("--mode", "auto");
       }
-      return ["--prompt-file", promptPath];
+      if (request.workspace_path) {
+        args.push("--add-dir", request.workspace_path);
+      }
+      args.push(
+        `Read the EvolveLoop handoff prompt at ${promptPath} and complete the assigned task. Stay strictly inside the workspace.`,
+      );
+      return args;
     },
     notes: [
-      isCursorAgent
-        ? "cursor-agent bridge via antigravity adapter_id (print mode + workspace trust)"
-        : "Antigravity CLI bridge — experimental argv; validate locally",
+      "Antigravity (agy) CLI bridge (print mode; never falls back to cursor)",
       "Cancel only for Core-owned spawned PIDs",
-      "--trust scopes workspace trust after session auth; it is not an auth substitute",
-      "dry-run writes prompt without requiring CLI on PATH; real spawn needs CLI + consent",
+      "Real spawn requires provider_mode=real + EVOLVELOOP_HARNESS_CONSENT=true",
     ],
   });
 }

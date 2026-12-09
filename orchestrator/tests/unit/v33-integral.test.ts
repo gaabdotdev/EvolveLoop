@@ -28,9 +28,9 @@ describe("V3.3 integral capabilities", () => {
       criteria: [
         {
           id: "c1",
-          description: "Integral V3.3 capabilities execute end-to-end with valid evidence",
+          description: "ok",
           mandatory: true,
-          verification: [{ id: "v1", kind: "test", description: "Verify integral V3.3 capabilities unit test passes" }],
+          verification: [{ id: "v1", kind: "test", description: "t" }],
           evidence_required: ["e1"],
         },
       ],

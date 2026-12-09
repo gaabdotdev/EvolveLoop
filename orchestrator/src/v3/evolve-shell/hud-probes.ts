@@ -11,6 +11,7 @@ import type { SandboxFooterStatus } from "./footer.js";
 import type { BuildBannerExtras } from "./hud.js";
 import type { BuildFooterExtras } from "./footer.js";
 import { loadHonestTokenTelemetry } from "../token-economy/honest-telemetry.js";
+import { loadUserConfig } from "./user-config.js";
 
 export interface HudProbeResult {
   sandbox: SandboxFooterStatus;
@@ -54,6 +55,13 @@ function freellmConfigured(): boolean {
 
 function probeProviders(): string {
   const parts: string[] = [];
+  const userCfg = loadUserConfig({ autoMigrate: false });
+  if (userCfg.effective) {
+    const label = userCfg.effective.model
+      ? `${userCfg.effective.active_backend}(${userCfg.effective.model})`
+      : userCfg.effective.active_backend;
+    parts.push(`Backend:${label}`);
+  }
   const ollamaUp = httpOk("http://127.0.0.1:11434/api/tags");
   if (ollamaUp) parts.push("Ollama");
 
@@ -69,12 +77,8 @@ function probeProviders(): string {
 }
 
 /** Probe host tools/providers for shell banner/footer. */
-export function probeHudEnvironment(
-  workspace: string,
-  opts?: { bwrapActive?: boolean },
-): HudProbeResult {
-  const sandbox: SandboxFooterStatus =
-    opts?.bwrapActive === false ? "OFF" : isBwrapAvailable() ? "ON" : "UNAVAILABLE";
+export function probeHudEnvironment(workspace: string): HudProbeResult {
+  const sandbox: SandboxFooterStatus = isBwrapAvailable() ? "ON" : "UNAVAILABLE";
   const git_branch = probeGitBranch(workspace);
   const providers = probeProviders();
   const tokens = loadHonestTokenTelemetry(workspace);

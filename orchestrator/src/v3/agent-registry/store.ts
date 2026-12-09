@@ -36,24 +36,6 @@ const TERMINAL: ReadonlySet<AgentState> = new Set([
   "FAILED",
 ]);
 
-type PermissionFlags = NonNullable<AgentRecord["permissions"]>;
-
-/** Final effective permissions must be ⊆ ceiling (parent / policy). */
-function assertPermissionsWithinCeiling(
-  proposed: PermissionFlags,
-  ceiling: PermissionFlags,
-  context: string,
-): void {
-  for (const key of Object.keys(proposed) as Array<keyof PermissionFlags>) {
-    if (proposed[key] === true && ceiling[key] !== true) {
-      throw new AgentRegistryError(
-        "PERMISSION_ESCALATION",
-        `${context}: cannot gain ${String(key)} beyond ceiling`,
-      );
-    }
-  }
-}
-
 export interface RegisterAgentInput {
   agent_id: string;
   role: AgentRole;
@@ -113,36 +95,28 @@ export class AgentRegistryStore {
     if (snap.agents.some((a) => a.agent_id === input.agent_id)) {
       throw new AgentRegistryError("DUPLICATE_AGENT", input.agent_id);
     }
-
-    // Compute final permissions before any persistence — authorize the merged set, not fragments.
-    const basePerms: PermissionFlags = { ...(input.permissions ?? {}) };
-    const delegationPerms: PermissionFlags = input.delegation?.permissions
-      ? { ...input.delegation.permissions }
-      : {};
-    const finalPermissions: PermissionFlags = { ...basePerms, ...delegationPerms };
-
-    let parent: AgentRecord | undefined;
     if (input.parent_agent_id) {
-      parent = snap.agents.find((a) => a.agent_id === input.parent_agent_id);
+      const parent = snap.agents.find((a) => a.agent_id === input.parent_agent_id);
       if (!parent) throw new AgentRegistryError("PARENT_NOT_FOUND", input.parent_agent_id);
       if (TERMINAL.has(parent.state)) {
         throw new AgentRegistryError("PARENT_TERMINAL", input.parent_agent_id);
       }
-      assertPermissionsWithinCeiling(finalPermissions, parent.permissions, "child vs parent");
+      // Child permissions ⊆ parent
+      const childPerms = input.permissions ?? {};
+      for (const key of Object.keys(childPerms) as Array<keyof typeof childPerms>) {
+        if (childPerms[key] === true && parent.permissions[key] !== true) {
+          throw new AgentRegistryError(
+            "PERMISSION_ESCALATION",
+            `child cannot gain ${key} beyond parent`,
+          );
+        }
+      }
+      parent.child_agent_ids.push(input.agent_id);
+      parent.updated_at = nowIso();
     }
 
     const ts = nowIso();
     const leaseMs = input.lease_ms ?? 120_000;
-    const permission_origins: NonNullable<AgentRecord["permission_origins"]> = {};
-    for (const key of Object.keys(finalPermissions) as Array<keyof PermissionFlags>) {
-      if (finalPermissions[key] !== true) {
-        permission_origins[key] = "default_restrictive";
-        continue;
-      }
-      if (delegationPerms[key] === true) permission_origins[key] = "delegation";
-      else if (basePerms[key] === true) permission_origins[key] = "config";
-      else permission_origins[key] = "default_restrictive";
-    }
     const record: AgentRecord = {
       agent_id: input.agent_id,
       role: input.role,
@@ -158,8 +132,7 @@ export class AgentRegistryStore {
       last_heartbeat_at: ts,
       last_activity_at: ts,
       budget_consumed: {},
-      permissions: finalPermissions,
-      permission_origins,
+      permissions: input.permissions ?? {},
       lease_expires_at: new Date(Date.now() + leaseMs).toISOString(),
       created_at: ts,
       updated_at: ts,
@@ -169,35 +142,17 @@ export class AgentRegistryStore {
       if (!input.parent_agent_id && !input.delegation.parent_agent_id) {
         throw new AgentRegistryError("DELEGATION_REQUIRES_PARENT", input.agent_id);
       }
-      const parentId = input.parent_agent_id ?? input.delegation.parent_agent_id!;
-      const ceilingParent =
-        parent ?? snap.agents.find((a) => a.agent_id === parentId);
-      if (!ceilingParent) {
-        throw new AgentRegistryError("PARENT_NOT_FOUND", parentId);
-      }
-      // Delegation fragment itself must also ⊆ parent (defense in depth).
-      assertPermissionsWithinCeiling(
-        delegationPerms,
-        ceilingParent.permissions,
-        "delegation vs parent",
-      );
-      assertPermissionsWithinCeiling(finalPermissions, ceilingParent.permissions, "final vs parent");
-
       const delegation: DelegationContract = {
         ...input.delegation,
-        parent_agent_id: parentId,
+        parent_agent_id: input.parent_agent_id ?? input.delegation.parent_agent_id!,
         child_agent_id: input.agent_id,
-        permissions: { ...delegationPerms },
         created_at: ts,
       };
+      // Inherit: child permissions cannot exceed delegation either
+      record.permissions = { ...record.permissions, ...delegation.permissions };
       record.delegation_id = delegation.delegation_id;
       record.task_id = record.task_id ?? delegation.task_id;
       snap.delegations.push(delegation);
-    }
-
-    if (parent) {
-      parent.child_agent_ids.push(input.agent_id);
-      parent.updated_at = ts;
     }
 
     // Active agents must have owner path: master may have no parent; others need parent+task+delegation
