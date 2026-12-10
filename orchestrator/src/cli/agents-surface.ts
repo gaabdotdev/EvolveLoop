@@ -241,12 +241,18 @@ export function handleAgentsSurface(
   return { handled: false };
 }
 
-/** Capture first positional after command into args.id when missing. */
+/**
+ * Capture the first positional after a real subcommand into args.id.
+ * `evolve intent --text "<multiline>"` has no subcommand: argv[4] is the
+ * flag value and must not become the goal id.
+ */
 export function enrichArgsWithPositional(
   argv: string[],
   args: Record<string, string>,
 ): Record<string, string> {
-  // argv: [node, script, group, command, positional?, ...]
+  // argv: [node, script, group, command|flag, positional|flag-value, ...]
+  const commandSlot = argv[3];
+  if (!commandSlot || commandSlot.startsWith("--")) return args;
   const maybe = argv[4];
   if (maybe && !maybe.startsWith("--") && !args.id && !args["agent-id"]) {
     return { ...args, id: maybe, _: maybe };
