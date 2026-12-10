@@ -39,9 +39,43 @@ export interface DeliveryEvidenceView {
 }
 
 const EVIDENCE_KIND = "delivery_verification";
+const UNSCOPED_WORK_ID = "work-delivery-unscoped";
 
 function openDb(workspace: string): StateDb {
   return new StateDb(defaultStateDbPath(resolve(workspace)));
+}
+
+function nonemptyId(value: string | null | undefined): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * Work id used to store and re-read delivery evidence.
+ * An explicit id stays scoped. Otherwise a null goal work_id must not hide
+ * evidence that was stored on the active MSO work id or the unscoped bucket.
+ */
+function deliveryWorkIdCandidates(
+  db: StateDb,
+  workspace: string,
+  preferred?: string | null,
+): string[] {
+  const explicit = nonemptyId(preferred);
+  if (explicit) return [explicit];
+  const contractWorkId = nonemptyId(db.listValidatedGoalContracts()[0]?.work_id);
+  const sessionWorkId = nonemptyId(
+    db.listMsoSessionsForWorkspace(workspace, 1)[0]?.work_id,
+  );
+  const ordered = [contractWorkId, sessionWorkId, UNSCOPED_WORK_ID];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ordered) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
 }
 
 function latestMsoState(db: StateDb, workspace: string): string | undefined {
@@ -216,11 +250,11 @@ export function attachDeliveryVerification(
   const workspace = resolve(workspaceRoot);
   const db = openDb(workspace);
   try {
-    const work_id =
-      opts?.work_id ??
-      verification.work_id ??
-      db.listValidatedGoalContracts()[0]?.work_id ??
-      "work-delivery-unscoped";
+    const work_id = deliveryWorkIdCandidates(
+      db,
+      workspace,
+      opts?.work_id ?? verification.work_id,
+    )[0]!;
     const goal_contract_id =
       opts?.goal_contract_id ??
       verification.goal_contract_id ??
@@ -303,23 +337,29 @@ export function deriveDeliveryFromWorkspace(
   const db = openDb(workspace);
   try {
     const contracts = db.listValidatedGoalContracts();
-    const work_id =
-      opts?.work_id ?? contracts[0]?.work_id ?? undefined;
     const goal_contract_id =
       opts?.goal_contract_id ?? contracts[0]?.goal_contract_id;
     const goal_contract_version =
       opts?.goal_contract_version ?? contracts[0]?.version;
     const mso_state =
       opts?.mso_state ?? latestMsoState(db, workspace);
-    const evidence = work_id ? db.listEvidence(work_id) : [];
-    const extracted = extractVerificationFromEvidence(evidence, {
-      work_id,
-      goal_contract_id,
-      goal_contract_version,
-      task_id: opts?.task_id,
-      workspace,
-      allow_missing_workspace: true,
-    });
+    const candidates = deliveryWorkIdCandidates(db, workspace, opts?.work_id);
+    let extracted: ReturnType<typeof extractVerificationFromEvidence>;
+    let work_id = candidates[0];
+    for (const candidate of candidates) {
+      const found = extractVerificationFromEvidence(db.listEvidence(candidate), {
+        work_id: candidate,
+        goal_contract_id,
+        goal_contract_version,
+        task_id: opts?.task_id,
+        workspace,
+        allow_missing_workspace: true,
+      });
+      if (!found) continue;
+      extracted = found;
+      work_id = candidate;
+      break;
+    }
     const kick_started =
       opts?.kick_started ??
       (Boolean(mso_state) || contracts.length > 0 || Boolean(extracted));

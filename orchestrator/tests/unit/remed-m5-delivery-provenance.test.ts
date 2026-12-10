@@ -364,4 +364,51 @@ describe("REMED-M5 delivery evidence provenance & integrity", () => {
       }),
     ).toBe("ATTESTED");
   });
+
+  it("local PASS stays visible when the goal contract has no work_id", () => {
+    const db = new StateDb(defaultStateDbPath(ws));
+    const ts = new Date().toISOString();
+    db.saveGoalContract(
+      {
+        kind: "GoalContract",
+        goal_contract_id: "gc-null-work",
+        version: 1,
+        created_at: ts,
+        updated_at: ts,
+        objective: "fixture sem work_id",
+        scope: [],
+        out_of_scope: [],
+        functional_requirements: [],
+        non_functional_requirements: [],
+        constraints: [],
+        dependencies: [],
+        risks: [],
+        criteria: [
+          {
+            id: "c1",
+            description: "testes verdes",
+            mandatory: true,
+            verification: [{ id: "v1", kind: "command", description: "pytest" }],
+            evidence_required: ["e"],
+            state: "NOT_STARTED",
+            evidence_ids: [],
+            updated_at: ts,
+          },
+        ],
+      },
+      { validated: true, mso_confirmed: true },
+    );
+    db.close();
+
+    const ran = validateDelivery(ws, { run: "true" });
+    expect(ran.status).toBe("PASS");
+    expect(ran.from_evidence).toBe(true);
+    expect(ran.work_id).toBe("work-delivery-unscoped");
+
+    const shown = deriveDeliveryFromWorkspace(ws);
+    expect(shown.status).toBe("PASS");
+    expect(shown.evidence_id).toBe(ran.evidence_id);
+    expect(shown.verification?.provenance).toBe("local_execution");
+    expect(shown.verification?.exit_code).toBe(0);
+  });
 });
