@@ -106,9 +106,29 @@ export interface EvolveShellResult {
   keybindings: { raw_mode_active: boolean };
 }
 
-function ask(rl: readline.Interface, prompt: string): Promise<string> {
+function readlineErrorCode(err: unknown): string {
+  return err && typeof err === "object" && "code" in err ? String(err.code) : "";
+}
+
+/** Read one line. EOF or an already-closed interface resolves empty instead of throwing. */
+export function ask(rl: readline.Interface, prompt: string): Promise<string> {
   return new Promise((resolveAsk) => {
-    rl.question(prompt, (answer) => resolveAsk(answer));
+    let settled = false;
+    const finish = (value: string) => {
+      if (settled) return;
+      settled = true;
+      resolveAsk(value);
+    };
+    rl.once("close", () => finish(""));
+    try {
+      rl.question(prompt, (answer) => finish(answer));
+    } catch (err) {
+      if (readlineErrorCode(err) === "ERR_USE_AFTER_CLOSE") {
+        finish("");
+        return;
+      }
+      throw err;
+    }
   });
 }
 
@@ -496,6 +516,16 @@ export async function runEvolveShell(opts: EvolveShellOptions = {}): Promise<Evo
               : undefined,
         });
         write(kick.message_pt);
+        if (
+          exit_code === 0 &&
+          (kick.mso_state === "BLOCKED" ||
+            kick.adapter_status === "timeout" ||
+            kick.adapter_status === "failed" ||
+            kick.adapter_status === "blocked" ||
+            !kick.started)
+        ) {
+          exit_code = 2;
+        }
         writeMiddleAndFooter();
         return opts.one_shot ? "quit" : "continue";
       } catch (err) {
@@ -621,6 +651,7 @@ export async function runEvolveShell(opts: EvolveShellOptions = {}): Promise<Evo
                   },
                 });
                 write(kick.message_pt);
+                if (exit_code === 0 && kick.mso_state === "BLOCKED") exit_code = 2;
               } else {
                 write("Confirmação cancelada.");
                 writeGoalOutcome(write, redrafted);
@@ -651,6 +682,7 @@ export async function runEvolveShell(opts: EvolveShellOptions = {}): Promise<Evo
               },
             });
             write(kick.message_pt);
+            if (exit_code === 0 && kick.mso_state === "BLOCKED") exit_code = 2;
           } else {
             write("Confirmação cancelada — Plan guardado sem execução confirmada.");
             writeGoalOutcome(write, drafted);
@@ -702,6 +734,10 @@ export async function runEvolveShell(opts: EvolveShellOptions = {}): Promise<Evo
         output: process.stdout,
         terminal: Boolean(process.stdin.isTTY),
       });
+      let inputClosed = false;
+      rl.on("close", () => {
+        inputClosed = true;
+      });
       const providerOk = await ensureProviderReadyClassic(
         rl,
         write,
@@ -729,6 +765,10 @@ export async function runEvolveShell(opts: EvolveShellOptions = {}): Promise<Evo
         const answer = await withInputLock(eventBus, opts.on_awaiting_input, () =>
           ask(rl, "evolve> "),
         );
+        if (!answer.trim() && inputClosed) {
+          write("Entrada encerrada.");
+          break;
+        }
         const r = await handleLine(answer, rl);
         if (r === "quit") break;
       }

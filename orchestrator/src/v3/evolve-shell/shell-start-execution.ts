@@ -39,6 +39,28 @@ function latestConfirmedContract(db: StateDb): PersistedGoalContract | undefined
   return db.listValidatedGoalContracts().find((c) => c.mso_confirmed);
 }
 
+/** 10 min killed a live StockFlow implementation before templates/tests existed. */
+export const HARNESS_TIMEOUT_DEFAULT_MS = 45 * 60_000;
+export const HARNESS_TIMEOUT_MIN_MS = 60_000;
+export const HARNESS_TIMEOUT_MAX_MS = 60 * 60_000;
+
+/**
+ * Bounded harness timeout. Empty or non-numeric values use the default.
+ * Values outside the range are clamped so the limit cannot be removed.
+ */
+export function resolveHarnessTimeoutMs(
+  env: NodeJS.ProcessEnv = process.env,
+): number {
+  const raw = env.EVOLVELOOP_HARNESS_TIMEOUT_MS;
+  if (raw == null || raw.trim() === "") return HARNESS_TIMEOUT_DEFAULT_MS;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return HARNESS_TIMEOUT_DEFAULT_MS;
+  return Math.min(
+    HARNESS_TIMEOUT_MAX_MS,
+    Math.max(HARNESS_TIMEOUT_MIN_MS, Math.floor(n)),
+  );
+}
+
 function transitionChain(
   db: StateDb,
   sessionId: string,
@@ -386,7 +408,7 @@ export async function startAuthorizedExecution(opts: {
       prompt,
       workspace_path: workspace,
       model: config.model,
-      timeout_ms: 600_000,
+      timeout_ms: resolveHarnessTimeoutMs(opts.configOptions?.env ?? process.env),
       force_tools: true,
       backend_params: config.backend_params,
       policy_context: {
@@ -461,8 +483,9 @@ export async function startAuthorizedExecution(opts: {
       holder_id,
       reason: `backend:${execResult.code}`,
     });
+    const blockDetail = (execResult.message ?? "").replace(/\s+/g, " ").slice(0, 240);
     write(
-      `${formatSessionTransitionUi("BLOCKED")} (${execResult.code}: ${execResult.message})`,
+      `${formatSessionTransitionUi("BLOCKED")} (${execResult.code}${blockDetail ? `: ${blockDetail}` : ""})`,
     );
     if (execResult.remediation) {
       write(`Ação corretiva: ${execResult.remediation}`);
