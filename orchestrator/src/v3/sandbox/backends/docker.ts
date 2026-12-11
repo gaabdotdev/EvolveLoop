@@ -9,6 +9,8 @@
  * - Resource limits (`--cpus`, `--memory`, `--pids-limit`)
  * - `--network none` by default (network disabled unless explicitly allowed by policy)
  * - Explicit mount of isolated workspace ONLY (never HOME, never docker.sock, never host secrets)
+ * - Workspace is mounted at /workspace. Host paths inside argv that point into that
+ *   workspace are rewritten, because a same-path bind does not land in Alpine.
  * - Fail-closed when Docker daemon is unavailable (NO silent host fallback)
  */
 
@@ -45,6 +47,30 @@ const FORBIDDEN_DOCKER_ARGS = new Set([
   "--net=host",
 ]);
 
+/** Host directory the container is allowed to see, from cwd or the profile workspace. */
+export function resolveDockerWorkspace(request: SandboxExecRequest): string | undefined {
+  const cwd = request.cwd?.trim();
+  if (cwd) return cwd;
+  const fromProfile = request.profile?.filesystem?.workspace_rw?.trim();
+  return fromProfile || undefined;
+}
+
+/**
+ * Alpine does not contain the host absolute path. Rewrite arguments that are
+ * exactly the workspace, or a file inside it, to the /workspace mount.
+ * Paths outside the workspace are left unchanged so they stay unreachable.
+ */
+export function rewriteWorkspaceArgv(argv: string[], workspace: string | undefined): string[] {
+  if (!workspace) return argv;
+  const root = workspace.endsWith("/") ? workspace.slice(0, -1) : workspace;
+  return argv.map((arg) => {
+    if (arg === root) return "/workspace";
+    const prefix = `${root}/`;
+    if (arg.startsWith(prefix)) return `/workspace/${arg.slice(prefix.length)}`;
+    return arg;
+  });
+}
+
 export function buildHardenedDockerArgs(
   request: SandboxExecRequest,
   opts: DockerSandboxOptions = {},
@@ -77,10 +103,13 @@ export function buildHardenedDockerArgs(
     network,
   ];
 
-  // Mount isolated workspace ONLY (never /var/run/docker.sock, never HOME)
-  if (request.cwd) {
+  // Mount isolated workspace ONLY (never /var/run/docker.sock, never HOME).
+  // Destination is /workspace, not the host path: a same-path bind does not
+  // appear inside Alpine, and --tmpfs /tmp would hide a workspace under /tmp.
+  const workspace = resolveDockerWorkspace(request);
+  if (workspace) {
     const mode = opts.readOnlyWorkspace ? "ro" : "rw";
-    args.push("-v", `${request.cwd}:/workspace:${mode}`, "-w", "/workspace");
+    args.push("-v", `${workspace}:/workspace:${mode}`, "-w", "/workspace");
   }
 
   // Forward only safe explicit env vars (NEVER host secrets or credentials)
@@ -93,7 +122,7 @@ export function buildHardenedDockerArgs(
     }
   }
 
-  args.push(image, ...request.argv);
+  args.push(image, ...rewriteWorkspaceArgv(request.argv, workspace));
 
   // Defense-in-depth invariant check
   for (const a of args) {
@@ -175,7 +204,18 @@ export class DockerSandboxBackend implements SandboxBackend {
       };
     }
 
-    const dockerArgs = buildHardenedDockerArgs(request, this.opts);
+    // Default image user is nobody (65534). A mode 0700 workspace owned by the
+    // host user is not traversable by nobody, so a non-root host uid is used
+    // unless the caller set opts.user. The rest of the host stays unmounted.
+    const hostUid = typeof process.getuid === "function" ? process.getuid() : undefined;
+    const hostGid = typeof process.getgid === "function" ? process.getgid() : undefined;
+    const runtimeUser =
+      this.opts.user ??
+      (hostUid && hostGid && hostUid !== 0 ? `${hostUid}:${hostGid}` : undefined);
+    const dockerArgs = buildHardenedDockerArgs(request, {
+      ...this.opts,
+      ...(runtimeUser ? { user: runtimeUser } : {}),
+    });
     const timeoutMs = this.opts.timeoutMs ?? 30_000;
     const started = Date.now();
 

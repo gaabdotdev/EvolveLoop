@@ -1,0 +1,19 @@
+{
+  "captured_at": "2026-12-10T22:30:00-03:00",
+  "hostname_omitted": true,
+  "os": "Linux-6.12.88+deb13-amd64-x86_64-with-glibc2.41",
+  "cpu_model": "AMD Ryzen 5 5500",
+  "logical_cpus": 12,
+  "meminfo_first": "MemTotal:       32756112 kB",
+  "disk_available_bytes": "60424753152",
+  "docker": "26.1.5+dfsg1",
+  "node": "v22.15.0",
+  "npm": "10.9.2",
+  "python": "Python 3.13.5",
+  "bwrap": "/usr/bin/bwrap",
+  "prlimit": "/usr/bin/prlimit",
+  "ollama_models": "NAME        ID              SIZE      MODIFIED    \nqwen3:8b    500a1f067a9f    5.2 GB    2 weeks ago",
+  "evolveloop_pr_sha": "1cb0ecd51a20a83d22838224ab4b0976b0015840",
+  "benchmark_branch": "test/v6.2-full-pipeline-benchmarks",
+  "note": "ollama list output is the local model inventory. No paid provider was called for this snapshot."
+}

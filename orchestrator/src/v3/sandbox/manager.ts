@@ -18,9 +18,13 @@ export class SandboxManager {
   private readonly backends: SandboxBackend[];
 
   constructor(backends?: SandboxBackend[]) {
+    // Bubblewrap first: it runs the host toolchain inside the workspace bind.
+    // Docker is the fallback when bubblewrap is absent. Docker's rootfs does
+    // not contain host binaries such as /usr/bin/cat, so preferring it broke
+    // the sandbox contract whenever the daemon was up.
     this.backends = backends ?? [
-      new DockerSandboxBackend(),
       new BubblewrapBackend(),
+      new DockerSandboxBackend(),
       new UnavailableSandboxBackend(),
     ];
   }
