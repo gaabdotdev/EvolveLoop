@@ -1,4 +1,5 @@
 export {
+  DAEMON_PROTOCOL_VERSION,
   defaultRuntimeSockPath,
   createEvolveDaemon,
   createEvolveDaemonClient,

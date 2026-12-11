@@ -7,6 +7,9 @@
  *
  * Documented bindings:
  *   Ctrl+P  → pause / resume toggle
+ *   Ctrl+K  → reserved for the V6.3 command palette. Not bound here yet.
+ *             The V6.3 spec text also mentioned Ctrl+P for the palette; that
+ *             binding stays pause so the shell does not steal it.
  *   Ctrl+C  → graceful interrupt (1×); force within 2s (2×)
  *   Ctrl+D  → detach (daemon ON) or warn+confirm path (daemon OFF)
  *

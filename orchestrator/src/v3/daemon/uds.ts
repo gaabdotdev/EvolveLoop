@@ -11,9 +11,14 @@ import {
   type Server,
   type Socket,
 } from "node:net";
-import { existsSync, mkdirSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  ExecutionEventLog,
+  type ExecutionEvent,
+  type ExecutionEventDraft,
+} from "../command-center/execution-events.js";
 
 /**
  * Inbox sync (META-WS-007 / UX §5.5):
@@ -23,7 +28,15 @@ import { randomUUID } from "node:crypto";
  * that framed reply by `id` (so the local shell need not reprint via onMessage);
  * peers receive `inbox_event` via `onMessage` and print `[Inbox · client-…]`.
  * Ctrl+D / client disconnect still only detaches — runs stay alive.
+ *
+ * V6.3 command center (optional): when `auth_token` is set, the client must
+ * `hello` before any other command. `mode: "monitor"` cannot start, complete,
+ * or publish. `subscribe` replays the execution event log. The log is history;
+ * it does not own run state. Ctrl+P remains pause in the shell — it is not a
+ * palette binding.
  */
+export const DAEMON_PROTOCOL_VERSION = 1;
+
 export type DaemonMessage =
   | { type: "ping"; id?: string }
   | { type: "pong"; id?: string; server_id: string }
@@ -47,7 +60,29 @@ export type DaemonMessage =
       from_client: string;
       ts?: string;
     }
-  | { type: "error"; id?: string; message: string };
+  | { type: "error"; id?: string; message: string }
+  | {
+      type: "hello";
+      id?: string;
+      token?: string;
+      mode?: "control" | "monitor";
+    }
+  | {
+      type: "hello_ok";
+      id?: string;
+      protocol_version: number;
+      mode: "control" | "monitor";
+      client_id: string;
+    }
+  | { type: "subscribe"; id?: string; after_sequence?: number }
+  | {
+      type: "subscribe_ok";
+      id?: string;
+      after_sequence: number;
+      replayed: number;
+      last_sequence: number;
+    }
+  | { type: "execution_event"; id?: string; event: ExecutionEvent };
 
 export interface ActiveRun {
   run_id: string;
@@ -59,6 +94,13 @@ export interface EvolveDaemonOptions {
   sock_path: string;
   /** Called when a run is tracked (tests can observe). */
   on_run_change?: (runs: ActiveRun[]) => void;
+  /**
+   * When set, every command except `hello` requires this token.
+   * Omitted: legacy unauthenticated socket (existing tests).
+   */
+  auth_token?: string;
+  /** Append-only execution history. Omitted: no event log and `subscribe` fails. */
+  event_log?: ExecutionEventLog;
 }
 
 export interface EvolveDaemon {
@@ -98,14 +140,46 @@ function tryParseLines(buf: string): { messages: DaemonMessage[]; rest: string }
   return { messages, rest };
 }
 
+function tokenMatches(expected: string, got: unknown): boolean {
+  if (typeof got !== "string") return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(got);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
   const server_id = `daemon-${randomUUID().slice(0, 8)}`;
   const sock_path = resolve(opts.sock_path);
+  const authToken = opts.auth_token;
+  const eventLog = opts.event_log;
   let server: Server | null = null;
+  let runtimeStopped = false;
   const clients = new Map<string, Socket>();
   const runs = new Map<string, ActiveRun>();
+  const modes = new Map<string, "control" | "monitor">();
+  const subscribers = new Set<string>();
 
   const notify = () => opts.on_run_change?.([...runs.values()]);
+
+  const publishEvent = (event: ExecutionEvent) => {
+    const line = encode({ type: "execution_event", event });
+    for (const id of subscribers) {
+      const socket = clients.get(id);
+      if (!socket) continue;
+      try {
+        socket.write(line);
+      } catch {
+        /* ignore broken subscriber */
+      }
+    }
+  };
+
+  const record = (draft: ExecutionEventDraft) => {
+    if (!eventLog) return;
+    const result = eventLog.append(draft);
+    if (result.status === "appended") publishEvent(result.event);
+  };
 
   const broadcast = (msg: DaemonMessage) => {
     const line = encode(msg);
@@ -119,6 +193,22 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
   };
 
   const handle = (clientId: string, msg: DaemonMessage, socket: Socket) => {
+    const mode = modes.get(clientId);
+    if (authToken && msg.type !== "hello" && !mode) {
+      socket.write(
+        encode({ type: "error", id: msg.id, message: "unauthorized" }),
+      );
+      return;
+    }
+    if (
+      mode === "monitor" &&
+      (msg.type === "run_start" || msg.type === "run_complete" || msg.type === "inbox_publish")
+    ) {
+      socket.write(
+        encode({ type: "error", id: msg.id, message: "monitor_readonly" }),
+      );
+      return;
+    }
     switch (msg.type) {
       case "ping":
         socket.write(encode({ type: "pong", id: msg.id, server_id }));
@@ -142,12 +232,24 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
           owner_client_id: clientId,
         });
         notify();
+        record({
+          type: "run.started",
+          summary: "run started",
+          run_id: msg.run_id,
+          severity: "info",
+        });
         socket.write(encode({ type: "run_started", id: msg.id, run_id: msg.run_id }));
         break;
       }
       case "run_complete":
         runs.delete(msg.run_id);
         notify();
+        record({
+          type: "run.completed",
+          summary: "run completed",
+          run_id: msg.run_id,
+          severity: "info",
+        });
         socket.write(encode({ type: "run_complete", id: msg.id, run_id: msg.run_id }));
         break;
       case "inbox_publish": {
@@ -182,6 +284,73 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
           }),
         );
         break;
+      case "hello": {
+        if (authToken && !tokenMatches(authToken, msg.token)) {
+          socket.write(
+            encode({ type: "error", id: msg.id, message: "unauthorized" }),
+          );
+          break;
+        }
+        const requested = msg.mode ?? "control";
+        if (requested !== "control" && requested !== "monitor") {
+          socket.write(
+            encode({ type: "error", id: msg.id, message: "invalid_mode" }),
+          );
+          break;
+        }
+        modes.set(clientId, requested);
+        socket.write(
+          encode({
+            type: "hello_ok",
+            id: msg.id,
+            protocol_version: DAEMON_PROTOCOL_VERSION,
+            mode: requested,
+            client_id: clientId,
+          }),
+        );
+        break;
+      }
+      case "subscribe": {
+        if (!eventLog) {
+          socket.write(
+            encode({ type: "error", id: msg.id, message: "event_log_unavailable" }),
+          );
+          break;
+        }
+        const after = msg.after_sequence ?? 0;
+        if (typeof after !== "number" || !Number.isInteger(after) || after < 0) {
+          socket.write(
+            encode({ type: "error", id: msg.id, message: "invalid_sequence" }),
+          );
+          break;
+        }
+        subscribers.add(clientId);
+        const replay = eventLog.replay(after);
+        socket.write(
+          encode({
+            type: "subscribe_ok",
+            id: msg.id,
+            after_sequence: after,
+            replayed: replay.length,
+            last_sequence: eventLog.lastSequence(),
+          }),
+        );
+        for (const event of replay) {
+          socket.write(encode({ type: "execution_event", event }));
+        }
+        break;
+      }
+      case "execution_event":
+      case "hello_ok":
+      case "subscribe_ok":
+        socket.write(
+          encode({
+            type: "error",
+            id: msg.id,
+            message: "execution_event_client_forbidden",
+          }),
+        );
+        break;
       default:
         socket.write(encode({ type: "error", id: (msg as { id?: string }).id, message: "unknown_type" }));
     }
@@ -202,7 +371,14 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
       server = createServer((socket) => {
         const clientId = `client-${randomUUID().slice(0, 8)}`;
         clients.set(clientId, socket);
+        record({
+          type: "client.attached",
+          summary: "client attached",
+          severity: "info",
+          metadata: { client_id: clientId },
+        });
         let buf = "";
+        let detached = false;
         socket.setEncoding("utf8");
         socket.on("data", (chunk: string) => {
           buf += chunk;
@@ -210,27 +386,55 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
           buf = parsed.rest;
           for (const msg of parsed.messages) handle(clientId, msg, socket);
         });
-        // Ctrl+D / disconnect: remove client only — do NOT cancel runs
-        socket.on("close", () => {
+        const detach = () => {
+          if (detached) return;
+          detached = true;
           clients.delete(clientId);
-          // Detach ownership but keep runs alive
+          subscribers.delete(clientId);
+          modes.delete(clientId);
+          // Ctrl+D / disconnect: remove client only — do NOT cancel runs
           for (const run of runs.values()) {
             if (run.owner_client_id === clientId) {
               run.owner_client_id = null;
             }
           }
+          record({
+            type: "client.detached",
+            summary: "client detached",
+            severity: "info",
+            metadata: { client_id: clientId },
+          });
           notify();
-        });
-        socket.on("error", () => {
-          clients.delete(clientId);
-        });
+        };
+        socket.on("close", detach);
+        socket.on("error", detach);
       });
       await new Promise<void>((resolveP, reject) => {
         server!.once("error", reject);
-        server!.listen(sock_path, () => resolveP());
+        server!.listen(sock_path, () => {
+          try {
+            chmodSync(sock_path, 0o600);
+          } catch {
+            /* same-user tests still connect; mode is best-effort */
+          }
+          resolveP();
+        });
+      });
+      record({
+        type: "runtime.started",
+        summary: "runtime socket listening",
+        severity: "info",
       });
     },
     async stop() {
+      if (!runtimeStopped) {
+        runtimeStopped = true;
+        record({
+          type: "runtime.stopped",
+          summary: "runtime socket stopped",
+          severity: "info",
+        });
+      }
       for (const s of clients.values()) {
         try {
           s.destroy();
@@ -286,6 +490,12 @@ export interface EvolveDaemonClient {
   publishInbox(text: string, timeoutMs?: number): Promise<DaemonMessage>;
   /** Half-close write side (simulates Ctrl+D) without destroying peer runs. */
   sendEof(): void;
+  hello(
+    token?: string,
+    mode?: "control" | "monitor",
+    timeoutMs?: number,
+  ): Promise<DaemonMessage>;
+  subscribe(afterSequence?: number, timeoutMs?: number): Promise<DaemonMessage>;
 }
 
 export function createEvolveDaemonClient(sock_path: string): EvolveDaemonClient {
@@ -357,6 +567,12 @@ export function createEvolveDaemonClient(sock_path: string): EvolveDaemonClient 
     },
     sendEof() {
       socket?.end();
+    },
+    hello(token, mode = "control", timeoutMs = 3000) {
+      return this.request({ type: "hello", token, mode }, timeoutMs);
+    },
+    subscribe(afterSequence = 0, timeoutMs = 3000) {
+      return this.request({ type: "subscribe", after_sequence: afterSequence }, timeoutMs);
     },
     request(msg, timeoutMs = 3000) {
       if (!socket) return Promise.reject(new Error("not_connected"));

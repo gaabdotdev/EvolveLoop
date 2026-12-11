@@ -6,6 +6,9 @@ Operational controls are **outside** the conversational text channel.
 |---------|--------|--------|
 | `Ctrl+P` | Pause | Sets operational pause; type `continuar` to resume. Not inserted as chat text. |
 | `Ctrl+C` | Graceful interrupt | Exit code `130`; does not delete `.evolveloop/` state. |
+| `Ctrl+K` | Command palette (reserved) | Not bound in the shell yet. V6.3 spec text used Ctrl+P for the palette; that conflicts with pause, so the palette shortcut is Ctrl+K. |
+
+`Ctrl+P` remains pause. Do not rebind it.
 
 ## Node TTY limits
 
