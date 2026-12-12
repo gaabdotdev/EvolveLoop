@@ -93,3 +93,9 @@ Importado em 2026-12-12 para `orchestrator/third_party/agency-agents/`. Aviso em
 `npx vitest run tests/unit/v64-closed-loop.test.ts tests/unit/v64-tool-loop.test.ts tests/unit/v64-specialists.test.ts tests/unit/v61-universal-backend-integration.test.ts tests/unit/v0-shell-start-execution.test.ts` — 25 passed.
 
 `npx tsc --noEmit` e `npm run build` — exit 0.
+
+## Remediação na branch de benchmark
+
+A branch `test/v6.4-real-project-benchmarks` parte de `18ab947` num worktree próprio. A medição está em `docs/v6/V6.4/benchmarks/BASELINE.md`. A linha V64-36 acima é o resultado da branch de funcionalidade; não foi copiada como resultado deste worktree.
+
+Neste checkout, com o ambiente do host, as mesmas sete falhas voltaram. Três ficaram classificadas como contaminação ambiental e os testes passaram a fixar o estado inicial. Quatro eram o `tiktoken` ausente. Com o venv documentado, a suíte `tests/unit` ficou em 1491 passed, 1 failed e 2 skipped. A falha restante é `retomada` contra o relatório preso a `53ad059`. Esse relatório não foi reescrito.
