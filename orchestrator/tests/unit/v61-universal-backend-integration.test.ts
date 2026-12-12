@@ -195,7 +195,7 @@ describe("V6.1 Universal Backend Core Integration", () => {
     return registry;
   }
 
-  it("wizard selects OpenRouter, stores secret in 0600 secrets.env, Core executes it and records TokenLedger + MSO VALIDATING", async () => {
+  it("wizard selects OpenRouter, stores secret in 0600 secrets.env, Core executes it and refuses delivery without a verification command", async () => {
     const out: string[] = [];
     const answers = ["3", "sk-or-integration-secret-777", "2"]; // [3] OpenRouter, key, model #2 (claude-3.5-sonnet)
     let cursor = 0;
@@ -240,8 +240,10 @@ describe("V6.1 Universal Backend Core Integration", () => {
     expect(exec.backend_id).toBe("openrouter");
     expect(exec.execution_kind).toBe("api_runtime");
     expect(exec.model_used).toBe("anthropic/claude-3.5-sonnet");
-    // Golden rule (ADR-002): backend ok -> VALIDATING, NEVER TRUE-FULL-PASS without Evidence Validator
-    expect(exec.mso_state).toBe("VALIDATING");
+    // Backend ok is not delivery. This fixture has package.json and no build/test script.
+    expect(exec.mso_state).toBe("BLOCKED");
+    expect(exec.delivery).toBe("BLOCKED");
+    expect(exec.message_pt).toMatch(/build, typecheck, lint ou teste/);
     expect(openRouterInvocations).toHaveLength(1);
     expect(openRouterInvocations[0]!.model).toBe("anthropic/claude-3.5-sonnet");
     expect(openRouterInvocations[0]!.prompt).toContain("JWT");
@@ -418,7 +420,8 @@ describe("V6.1 Universal Backend Core Integration", () => {
     });
     expect(execAgy.started).toBe(true);
     expect(execAgy.backend_id).toBe("antigravity");
-    expect(execAgy.mso_state).toBe("VALIDATING");
+    expect(execAgy.mso_state).toBe("BLOCKED");
+    expect(execAgy.delivery).toBe("BLOCKED");
     expect(agyCalls).toHaveLength(1);
     expect(cursorCalls).toHaveLength(0);
 

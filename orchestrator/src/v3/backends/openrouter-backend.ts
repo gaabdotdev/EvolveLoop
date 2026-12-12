@@ -108,7 +108,9 @@ export class OpenRouterOrchestratorBackend implements OrchestratorBackend {
       },
       tool_calling: {
         support: "supported",
-        notes: "OpenAI-compatible `tools` / `tool_calls` fully governed by EvolveLoop Core / ToolBroker",
+        notes:
+          "The HTTP API accepts tools and may return tool_calls. execute() performs one completion and does not run those calls. The Core tool loop is what executes them.",
+        evidence: "openrouter-backend.execute returns tool_calls without a follow-up request",
       },
       workspace_access: {
         support: "unsupported",

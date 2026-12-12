@@ -13,6 +13,7 @@ import { resolve } from "node:path";
 import {
   createDefaultBackendRegistry,
   resolveActiveOrchestratorBackend,
+  type BackendExecutionResult,
   type OrchestratorBackendRegistry,
 } from "../backends/index.js";
 import type { LoadUserConfigOptions } from "./user-config.js";
@@ -26,6 +27,16 @@ import {
 import { defaultStateDbPath, StateDb } from "../state-db/store.js";
 import type { PersistedGoalContract } from "../state-db/types.js";
 import { formatSessionTransitionUi } from "../../cli/product-copy.js";
+import type { GoalContract } from "../goal-contract/types.js";
+import {
+  runNativeToolLoop,
+  settleAuthorizedDelivery,
+  writeImmutablePrompt,
+  type NativeTool,
+} from "../closed-loop/index.js";
+import type { EvidenceValidatorOptions } from "../circuit/evidence-validator.js";
+import { runEvidenceValidator } from "../circuit/evidence-validator.js";
+import type { VerificationCommand } from "../closed-loop/verify-commands.js";
 
 export function isProceedAfterConfirmIntent(line: string): boolean {
   const t = line.trim();
@@ -126,6 +137,9 @@ export interface ShellStartExecutionResult {
   error_category?: string;
   remediation?: string;
   token_ledger_entry_id?: string;
+  delivery?: "DELIVERY_ACCEPTED" | "BLOCKED";
+  repair_attempts?: number;
+  continuation?: "logical_resume";
 }
 
 /**
@@ -144,6 +158,14 @@ export async function startAuthorizedExecution(opts: {
   requestConsent?: () => Promise<boolean>;
   /** Injectable backend registry for unit/integration tests. */
   registry?: OrchestratorBackendRegistry;
+  /** Repair invocations after a failed validation. Default 2. */
+  max_repairs?: number;
+  validator_commands?: VerificationCommand[];
+  validator_runner?: EvidenceValidatorOptions["runner"];
+  run_validator?: typeof runEvidenceValidator;
+  skip_diff_gate?: boolean;
+  independent_review_gate?: EvidenceValidatorOptions["independent_review_gate"];
+  native_tools?: NativeTool[];
   /** Injectable user config options (e.g. temp config.json / env in tests). */
   configOptions?: LoadUserConfigOptions;
 }): Promise<ShellStartExecutionResult> {
@@ -163,8 +185,10 @@ export async function startAuthorizedExecution(opts: {
     }
 
     const existing = db.getLatestMsoSessionForWorkspace(workspace);
+    const resumeValidating = existing?.state === "VALIDATING";
     if (
       existing &&
+      !resumeValidating &&
       existing.state !== "INIT" &&
       existing.state !== "TRUE-FULL-PASS" &&
       existing.state !== "BLOCKED"
@@ -200,27 +224,36 @@ export async function startAuthorizedExecution(opts: {
       holder_id,
       lease_ms: 30 * 60_000,
     });
-    const work_id = `work-${randomUUID().slice(0, 8)}`;
-    const task_id = `task-${randomUUID().slice(0, 8)}`;
-    const session = db.createMsoSession({
-      workspace_id: workspace,
-      fencing_token: lease.fencing_token,
-      holder_id,
-      goal_contract_id: contract.goal_contract_id,
-      work_id,
-    });
-    write(`Session ${session.session_id} criada (início).`);
+    let work_id: string;
+    let task_id: string;
+    let session: ReturnType<StateDb["createMsoSession"]>;
+    if (resumeValidating && existing) {
+      session = existing;
+      work_id = existing.work_id ?? `work-${randomUUID().slice(0, 8)}`;
+      task_id = `task-${randomUUID().slice(0, 8)}`;
+      write(`Retomando sessão ${session.session_id} em validação.`);
+    } else {
+      work_id = `work-${randomUUID().slice(0, 8)}`;
+      task_id = `task-${randomUUID().slice(0, 8)}`;
+      session = db.createMsoSession({
+        workspace_id: workspace,
+        fencing_token: lease.fencing_token,
+        holder_id,
+        goal_contract_id: contract.goal_contract_id,
+        work_id,
+      });
+      write(`Session ${session.session_id} criada (início).`);
+      transitionChain(
+        db,
+        session.session_id,
+        lease.fencing_token,
+        holder_id,
+        ["LOADING_GOALS", "ANALYZING", "DECOMPOSING", "DELEGATING"],
+        write,
+      );
+    }
 
-    transitionChain(
-      db,
-      session.session_id,
-      lease.fencing_token,
-      holder_id,
-      ["LOADING_GOALS", "ANALYZING", "DECOMPOSING", "DELEGATING"],
-      write,
-    );
-
-    if (opts.dry_run) {
+    if (opts.dry_run && !resumeValidating) {
       write("dry_run: parando em DELEGATING (sem adapter live).");
       return {
         started: true,
@@ -364,18 +397,90 @@ export async function startAuthorizedExecution(opts: {
       };
     }
 
-    db.transitionMso({
-      session_id: session.session_id,
-      to: "WAITING_AGENTS",
-      fencing_token: lease.fencing_token,
-      holder_id,
-      reason: `delegated_to_${backend.id}`,
-    });
-    write(
-      `${formatSessionTransitionUi("WAITING_AGENTS")} (backend=${backend.id}${config.model ? ` · model=${config.model}` : ""} · kind=${backend.execution_kind})…`,
-    );
+    const goal = contract.payload as GoalContract;
+    if (!goal || goal.kind !== "GoalContract") {
+      return {
+        started: false,
+        message_pt: "Contrato confirmado sem payload GoalContract. A entrega não foi aceite.",
+        mso_state: session.state,
+        goal_contract_id: contract.goal_contract_id,
+      };
+    }
 
-    const prompt = [
+    const timeout_ms = resolveHarnessTimeoutMs(opts.configOptions?.env ?? process.env);
+    const recordLedger = (result: BackendExecutionResult) =>
+      db.recordTokenLedger({
+        work_id,
+        task_id,
+        goal_contract_id: contract.goal_contract_id,
+        subsystem: "shell.authorized_execution",
+        provider_id: backend.id,
+        adapter_id: backend.id,
+        model_requested: result.model_requested ?? config.model,
+        model_served: result.model_served,
+        tokens_in: result.tokens_in ?? null,
+        tokens_out: result.tokens_out ?? null,
+        latency_ms: result.duration_ms ?? null,
+        cost_usd: result.cost_usd ?? null,
+        cost_provenance: result.cost_provenance ?? "UNAVAILABLE",
+        status: result.status,
+        payload: {
+          execution_kind: result.execution_kind,
+          code: result.code,
+          error_category: result.error_category ?? null,
+          message: result.message,
+          exit_code: result.exit_code,
+          session_id: result.session_id,
+          evidence_meta: result.evidence_meta ?? null,
+          logical_session_id: session.session_id,
+        },
+      });
+
+    const runTurn = async (promptText: string) => {
+      const request = {
+        work_id,
+        task_id,
+        prompt: promptText,
+        workspace_path: workspace,
+        model: config.model,
+        timeout_ms,
+        force_tools: true,
+        backend_params: config.backend_params,
+        policy_context: {
+          goal_contract_id: contract.goal_contract_id,
+          require_verification: true,
+        },
+      };
+      if (backend.execution_kind === "api_runtime") {
+        return runNativeToolLoop({
+          request,
+          complete: (req) => backend.execute(req),
+          tools: opts.native_tools ?? [],
+          workspace,
+          model_id: config.model || backend.id,
+          provider_id: backend.id,
+          session_id: session.session_id,
+          run_id: work_id,
+        });
+      }
+      return backend.execute(request);
+    };
+
+    let execResult: BackendExecutionResult | null = null;
+    let ledgerId: string | undefined;
+    if (!resumeValidating) {
+      db.transitionMso({
+        session_id: session.session_id,
+        to: "WAITING_AGENTS",
+        fencing_token: lease.fencing_token,
+        holder_id,
+        reason: `delegated_to_${backend.id}`,
+      });
+      write(
+        `${formatSessionTransitionUi("WAITING_AGENTS")} (backend=${backend.id}${config.model ? ` · model=${config.model}` : ""} · kind=${backend.execution_kind})…`,
+      );
+
+      const prompt = [
       `You are the EvolveLoop executor for an MSO-authorized Goal Contract.`,
       `goal_contract_id: ${contract.goal_contract_id}`,
       `work_id: ${work_id}`,
@@ -399,110 +504,46 @@ export async function startAuthorizedExecution(opts: {
           `- [${c.id ?? "?"}] ${c.description ?? ""}${c.mandatory ? " (mandatory)" : ""}`,
       ),
       ``,
-      `Implement the objective, run the project's verification (e.g. pytest/npm test), and stop when green.`,
-    ].join("\n");
-
-    const execResult = await backend.execute({
-      work_id,
-      task_id,
-      prompt,
-      workspace_path: workspace,
-      model: config.model,
-      timeout_ms: resolveHarnessTimeoutMs(opts.configOptions?.env ?? process.env),
-      force_tools: true,
-      backend_params: config.backend_params,
-      policy_context: {
-        goal_contract_id: contract.goal_contract_id,
-        require_verification: true,
-      },
-    });
-
-    const ledgerEntry = db.recordTokenLedger({
-      work_id,
-      task_id,
-      goal_contract_id: contract.goal_contract_id,
-      subsystem: "shell.authorized_execution",
-      provider_id: backend.id,
-      adapter_id: backend.id,
-      model_requested: execResult.model_requested ?? config.model,
-      model_served: execResult.model_served,
-      tokens_in: execResult.tokens_in ?? null,
-      tokens_out: execResult.tokens_out ?? null,
-      latency_ms: execResult.duration_ms ?? null,
-      cost_usd: execResult.cost_usd ?? null,
-      cost_provenance: execResult.cost_provenance ?? "UNAVAILABLE",
-      status: execResult.status,
-      payload: {
-        execution_kind: execResult.execution_kind,
-        code: execResult.code,
-        error_category: execResult.error_category ?? null,
-        message: execResult.message,
-        exit_code: execResult.exit_code,
-        session_id: execResult.session_id,
-        evidence_meta: execResult.evidence_meta ?? null,
-      },
-    });
-
-    db.transitionMso({
-      session_id: session.session_id,
-      to: "VALIDATING",
-      fencing_token: lease.fencing_token,
-      holder_id,
-      reason: "backend_returned",
-    });
-    write(
-      `${formatSessionTransitionUi("VALIDATING")} (backend=${backend.id} status=${execResult.status})`,
-    );
-
-    if (execResult.status === "ok") {
-      // ADR-002 golden rule: backend ok ≠ TRUE-FULL-PASS without Evidence Validator.
+        `Implement the objective, run the project's verification (e.g. pytest/npm test), and stop when green.`,
+      ].join("\n");
+      writeImmutablePrompt(workspace, session.session_id, 0, prompt);
+      execResult = await runTurn(prompt);
+      ledgerId = recordLedger(execResult).entry_id;
+      db.transitionMso({
+        session_id: session.session_id,
+        to: "VALIDATING",
+        fencing_token: lease.fencing_token,
+        holder_id,
+        reason: "backend_returned",
+      });
       write(
-        "Delegação concluída com status ok. Session concluída (verificada) exige Evidence Validator (não declarado só por prosa do modelo/agente).",
+        `${formatSessionTransitionUi("VALIDATING")} (backend=${backend.id} status=${execResult.status})`,
       );
-      write(
-        `Backend: ${backend.id} (${backend.execution_kind})${execResult.model_served ? ` · model=${execResult.model_served}` : ""} · ${execResult.message}`,
-      );
-      return {
-        started: true,
-        message_pt:
-          "Execução autorizada devolvida (Session: validando). Revise o diff e rode testes/validação se necessário.",
-        mso_state: "VALIDATING",
-        goal_contract_id: contract.goal_contract_id,
-        adapter_status: execResult.status,
-        backend_id: backend.id,
-        execution_kind: backend.execution_kind,
-        model_used: execResult.model_served ?? execResult.model_requested,
-        token_ledger_entry_id: ledgerEntry.entry_id,
-      };
     }
 
-    db.transitionMso({
+    return await settleAuthorizedDelivery({
+      db,
+      workspace,
       session_id: session.session_id,
-      to: "BLOCKED",
       fencing_token: lease.fencing_token,
       holder_id,
-      reason: `backend:${execResult.code}`,
-    });
-    const blockDetail = (execResult.message ?? "").replace(/\s+/g, " ").slice(0, 240);
-    write(
-      `${formatSessionTransitionUi("BLOCKED")} (${execResult.code}${blockDetail ? `: ${blockDetail}` : ""})`,
-    );
-    if (execResult.remediation) {
-      write(`Ação corretiva: ${execResult.remediation}`);
-    }
-    return {
-      started: true,
-      message_pt: `Execução bloqueada pelo backend '${backend.id}': ${execResult.code}.${execResult.remediation ? ` ${execResult.remediation}` : ""}`,
-      mso_state: "BLOCKED",
-      goal_contract_id: contract.goal_contract_id,
-      adapter_status: execResult.status,
+      work_id,
+      contract: goal,
       backend_id: backend.id,
       execution_kind: backend.execution_kind,
-      model_used: execResult.model_requested,
-      error_category: execResult.error_category,
-      remediation: execResult.remediation,
-      token_ledger_entry_id: ledgerEntry.entry_id,
-    };
+      model: config.model,
+      exec: execResult,
+      ledger_entry_id: ledgerId,
+      write,
+      max_repairs: opts.max_repairs,
+      commands: opts.validator_commands,
+      validator_runner: opts.validator_runner,
+      skip_diff_gate: opts.skip_diff_gate,
+      independent_review_gate: opts.independent_review_gate,
+      run_validator: opts.run_validator,
+      execute_repair: runTurn,
+      record_ledger: recordLedger,
+    });
   } finally {
     db.close();
   }

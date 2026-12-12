@@ -155,6 +155,20 @@ export function formatAdvancedHelp(): string {
     ],
     hierarchy: ["spawn", "approve", "aux"],
     task: ["add", "approve-plan", "show"],
+    specialists: [
+      "list [--division]",
+      "search <query>",
+      "inspect <id> — L2 só deste perfil",
+    ],
+    teams: [
+      "list — presets/runbooks",
+      "inspect <slug> — só o grupo always",
+      "compose --text \"…\"",
+    ],
+    run: [
+      "inspect|events|artifacts|repair-history",
+      "intervene --text \"…\" [--kind add_constraint|add_requirement|restrict_scope]",
+    ],
     agents: [
       "list|inspect|attach|logs (produto)",
       "register",

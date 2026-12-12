@@ -14,11 +14,17 @@ import type {
 
 export type { BackendExecutionKind, OrchestratorBackendId };
 
-export type BackendCapabilitySupport = "supported" | "partial" | "unsupported";
+export type BackendCapabilitySupport =
+  | "supported"
+  | "partial"
+  | "unsupported"
+  | "unknown";
 
 export interface BackendCapabilityDescriptor {
   support: BackendCapabilitySupport;
   notes: string;
+  /** Where the support value was observed. Absent when it was not probed. */
+  evidence?: string;
 }
 
 export interface BackendCapabilities {

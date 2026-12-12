@@ -107,6 +107,7 @@ import { runV62ObservabilityCommand } from "./v62-observability-surface.js";
 import { handleHistorySurface } from "./tui/task-history.js";
 import { handleDeliverySurface } from "./delivery-surface.js";
 import { handleWorkSurface } from "./work-surface.js";
+import { handleV64Surface } from "./v64-surface.js";
 import { handleModeSurface } from "./mode-surface.js";
 import {
   getJourneyPause,
@@ -244,6 +245,13 @@ async function main() {
   try {
     if (integAlias.aliased_from_integration) {
       console.error(integrationAliasNote());
+    }
+    if (args.group === "specialists" || args.group === "teams" || args.group === "run") {
+      const surface = await handleV64Surface(args, { printJson: print });
+      if (surface.handled) {
+        if (surface.exitCode != null) process.exitCode = surface.exitCode;
+        return;
+      }
     }
     // V4.1 P1 — product agents surface (list/inspect/attach/logs) before legacy JSON paths
     if (args.group === "agents") {

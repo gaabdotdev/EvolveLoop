@@ -37,6 +37,12 @@ export type TokenProvenance =
   | "unavailable"
   | "partially_observed";
 
+export interface GatewayToolCall {
+  id: string;
+  name: string;
+  arguments_raw: string;
+}
+
 export interface GatewayProviderResult {
   output: string;
   finish_reason?: string;
@@ -47,6 +53,8 @@ export interface GatewayProviderResult {
     cost_usd?: number;
     provenance?: TokenProvenance;
   };
+  /** Present only when the provider returned complete tool calls. Not executed here. */
+  tool_calls?: GatewayToolCall[];
 }
 
 export type GatewayProviderExecutor = (req: {
@@ -105,6 +113,7 @@ export interface GatewayInvokeResult {
   compiled_context?: CompiledContext;
   route_decision?: RouteDecision;
   ledger_entry?: GlobalTokenLedgerEntry;
+  tool_calls?: GatewayToolCall[];
 }
 
 // ---------------------------------------------------------------------------
@@ -410,6 +419,9 @@ export class GlobalTokenEconomyGateway {
       compiled_context: compiled,
       route_decision: route,
       ledger_entry: entry,
+      ...(raw.tool_calls && raw.tool_calls.length > 0
+        ? { tool_calls: raw.tool_calls }
+        : {}),
     };
   }
 
