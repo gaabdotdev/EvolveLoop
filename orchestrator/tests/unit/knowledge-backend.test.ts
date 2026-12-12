@@ -129,16 +129,31 @@ describe("KnowledgeBackend seam", () => {
 });
 
 describe("EvolveLoop profile boundary", () => {
+  const keys = [
+    "AGENTS_ROOT",
+    "KNOWLEDGE_BACKEND",
+    "MEGABRAIN_PROFILE_PATH",
+    "EVOLVELOOP_PROFILE_PATH",
+  ] as const;
+  const prev: Partial<Record<(typeof keys)[number], string | undefined>> = {};
+
+  beforeEach(() => {
+    for (const key of keys) prev[key] = process.env[key];
+    // Host override (EVOLVELOOP_PROFILE_PATH) wins over AGENTS_ROOT. This
+    // describe claims the product default, so it must not inherit the host profile.
+    for (const key of keys) delete process.env[key];
+  });
+
   afterEach(() => {
-    delete process.env.AGENTS_ROOT;
-    delete process.env.KNOWLEDGE_BACKEND;
-    delete process.env.MEGABRAIN_PROFILE_PATH;
-    delete process.env.EVOLVELOOP_PROFILE_PATH;
+    for (const key of keys) {
+      const value = prev[key];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   });
 
   it("loads profiles/default.yaml when AGENTS_ROOT set", () => {
     process.env.AGENTS_ROOT = ROOT;
-    delete process.env.KNOWLEDGE_BACKEND;
     const p = loadMegaBrainProfile();
     expect(p.id).toBe("default");
     expect(p.knowledge.backend).toBe("wiki");
@@ -146,9 +161,8 @@ describe("EvolveLoop profile boundary", () => {
   });
 
   it("DEFAULT_PROFILE is wiki without file", () => {
-    delete process.env.AGENTS_ROOT;
-    delete process.env.MEGABRAIN_PROFILE_PATH;
     expect(loadMegaBrainProfile().knowledge.backend).toBe(DEFAULT_PROFILE.knowledge.backend);
+    expect(loadMegaBrainProfile().id).toBe(DEFAULT_PROFILE.id);
   });
 
   it("KNOWLEDGE_BACKEND env overrides profile", () => {

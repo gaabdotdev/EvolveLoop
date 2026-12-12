@@ -75,6 +75,22 @@ describe("P1-3 Handles preference default OFF", () => {
     }
   });
 
+  it("env overrides a workspace that disables handles", () => {
+    const ws = mkdtempSync(join(tmpdir(), "el-handles-env-"));
+    try {
+      process.env.EVOLVELOOP_AGENT_HANDLES = "true";
+      writeWorkspaceAgentHandles(ws, false);
+      const pref = resolveAgentHandlesPreference({
+        workspace: ws,
+        profile: DEFAULT_PROFILE,
+      });
+      expect(pref.source).toBe("env");
+      expect(pref.enabled).toBe(true);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
   it("loads preferences.agent_handles from profile yaml", () => {
     const dir = mkdtempSync(join(tmpdir(), "el-prof-"));
     const yamlPath = join(dir, "default.yaml");
@@ -319,12 +335,28 @@ describe("agents alias + list human", () => {
 
   it("list human works without crashing when empty", () => {
     const tmp = mkdtempSync(join(tmpdir(), "el-agents-list-"));
+    const prevHandles = process.env.EVOLVELOOP_AGENT_HANDLES;
+    const prevProfile = process.env.EVOLVELOOP_PROFILE_PATH;
+    const prevLegacy = process.env.MEGABRAIN_PROFILE_PATH;
+    delete process.env.EVOLVELOOP_AGENT_HANDLES;
+    delete process.env.MEGABRAIN_PROFILE_PATH;
+    process.env.EVOLVELOOP_PROFILE_PATH = join(
+      import.meta.dirname,
+      "../../../profiles/default.yaml",
+    );
     try {
       const paths = resolveV3DataPaths(tmp);
-      const human = formatAgentsListHuman(paths);
+      const human = formatAgentsListHuman(paths, { workspace: tmp });
       expect(human.handles_enabled).toBe(false);
       expect(human.lines.join("\n")).toMatch(/Handles: OFF/);
+      expect(human.lines.join("\n")).toMatch(/\(profile\)|\(default\)/);
     } finally {
+      if (prevHandles === undefined) delete process.env.EVOLVELOOP_AGENT_HANDLES;
+      else process.env.EVOLVELOOP_AGENT_HANDLES = prevHandles;
+      if (prevProfile === undefined) delete process.env.EVOLVELOOP_PROFILE_PATH;
+      else process.env.EVOLVELOOP_PROFILE_PATH = prevProfile;
+      if (prevLegacy === undefined) delete process.env.MEGABRAIN_PROFILE_PATH;
+      else process.env.MEGABRAIN_PROFILE_PATH = prevLegacy;
       rmSync(tmp, { recursive: true, force: true });
     }
   });

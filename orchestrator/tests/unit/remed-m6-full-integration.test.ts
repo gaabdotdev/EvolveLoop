@@ -41,6 +41,7 @@ import {
   attachAgentHandle,
   closeAgentViewer,
   isAgentHandlesEnabled,
+  resolveAgentHandlesPreference,
   writeWorkspaceAgentHandles,
 } from "../../src/v3/agent-handles/index.js";
 import type { AgentRecord } from "../../src/v3/agent-registry/types.js";
@@ -202,8 +203,13 @@ describe("REMED-M6 compat (Node / tmux / spaces / narrow / NO_COLOR / backend-of
 
   it("Handles OFF (backend-off) path: disabled preference → attach soft-fails without inventing session", () => {
     const ws = mkdtempSync(join(tmpdir(), "remed-m6-hoff-"));
+    const prevHandles = process.env.EVOLVELOOP_AGENT_HANDLES;
+    delete process.env.EVOLVELOOP_AGENT_HANDLES;
     try {
       writeWorkspaceAgentHandles(ws, false);
+      const pref = resolveAgentHandlesPreference({ workspace: ws });
+      expect(pref.source).toBe("workspace");
+      expect(pref.enabled).toBe(false);
       expect(isAgentHandlesEnabled({ workspace: ws })).toBe(false);
       const r = attachAgentHandle(agentStub({ agent_id: "ghost-m6", work_id: "w-ghost" }), {
         deps: { workspace: ws, handlesEnabled: false, hasBinary: () => true },
@@ -213,6 +219,8 @@ describe("REMED-M6 compat (Node / tmux / spaces / narrow / NO_COLOR / backend-of
       expect(r.killed_agent).toBe(false);
       expect(r.session_cancelled).toBe(false);
     } finally {
+      if (prevHandles === undefined) delete process.env.EVOLVELOOP_AGENT_HANDLES;
+      else process.env.EVOLVELOOP_AGENT_HANDLES = prevHandles;
       rmSync(ws, { recursive: true, force: true });
     }
   });
