@@ -118,4 +118,6 @@ O candidato sintético do loop grava `cost_per_1k_*` a 0. Isso não é um preço
 
 ## Pacote de reparo
 
-`buildRepairContext` ainda entrega `affected: []` e só inclui diff se o chamador passar `diff_excerpt`. Não há hash da workspace nem referência ao diff integral. Esta campanha ainda não fechou esse buraco. O relatório V22 e o perfil do host não foram usados para o tapar.
+Na medição inicial, `buildRepairContext` entregava `affected: []` e só incluía diff se o chamador passasse `diff_excerpt`. Não havia hash nem referência ao diff integral.
+
+O commit seguinte nesta branch passa a gravar o `git diff HEAD` rastreado em `.evolveloop/repair-diffs/`, com excerto no prompt, caminhos `ficheiro:linha`, nomes de untracked sem o corpo, e um SHA-256 de `HEAD` + diff armazenado + `git status --porcelain`. Fora de um repositório git o hash fica `unavailable`, não zero. O teste `v64-repair-evidence` cobre isso. O corpo do repositório não vai no prompt. O relatório V22 e o perfil do host não foram alterados.

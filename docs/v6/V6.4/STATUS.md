@@ -84,7 +84,7 @@ Importado em 2026-12-12 para `orchestrator/third_party/agency-agents/`. Aviso em
 - Não há retomada da conversa nativa do Cursor, do Antigravity ou do OpenRouter.
 - O harness não reporta as tools que correu por dentro.
 - A revisão independente exigida pelo contrato não dispara um modelo. Sem um PASS já registado, a entrega bloqueia.
-- O diff completo da workspace não entra no pacote de reparo. Entram o contrato, a classe da falha, o comando e o excerto.
+- O pacote de reparo ainda não foi exercido num repositório de produto. O hash é `HEAD` mais o diff armazenado, não o de todos os ficheiros. Corpos untracked ficam de fora.
 - Não houve chamada paga, e2e num repositório de produto, nem benchmark de tempo.
 - `Ctrl+P` continua a ser pausa.
 
@@ -97,5 +97,7 @@ Importado em 2026-12-12 para `orchestrator/third_party/agency-agents/`. Aviso em
 ## Remediação na branch de benchmark
 
 A branch `test/v6.4-real-project-benchmarks` parte de `18ab947` num worktree próprio. A medição está em `docs/v6/V6.4/benchmarks/BASELINE.md`. A linha V64-36 acima é o resultado da branch de funcionalidade; não foi copiada como resultado deste worktree.
+
+O pacote de reparo desta branch grava o diff rastreado e o hash git. `v64-repair-evidence` e `v64-closed-loop` passaram juntos: 10 testes. `tsc --noEmit` exit 0.
 
 Neste checkout, com o ambiente do host, as mesmas sete falhas voltaram. Três ficaram classificadas como contaminação ambiental e os testes passaram a fixar o estado inicial. Quatro eram o `tiktoken` ausente. Com o venv documentado, a suíte `tests/unit` ficou em 1491 passed, 1 failed e 2 skipped. A falha restante é `retomada` contra o relatório preso a `53ad059`. Esse relatório não foi reescrito.

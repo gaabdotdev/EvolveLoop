@@ -14,7 +14,7 @@ import type { GoalContract } from "../goal-contract/types.js";
 import type { StateDb } from "../state-db/store.js";
 import { classifyFailure, type ClassifiedFailure } from "./classify.js";
 import { appendLoopEvent, appendRepairHistory, writeImmutablePrompt } from "./history.js";
-import { buildRepairContext } from "./repair.js";
+import { buildRepairContext, collectWorkspaceRepairEvidence } from "./repair.js";
 import { listVerificationCommands, type VerificationCommand } from "./verify-commands.js";
 
 export interface DeliverySettlement {
@@ -245,9 +245,16 @@ export async function settleAuthorizedDelivery(opts: {
         objective: opts.contract.objective,
         criteria: opts.contract.criteria.map((c) => c.description),
         failure,
+        evidence: collectWorkspaceRepairEvidence(
+          opts.workspace,
+          `${opts.session_id}-attempt-${promptAttempt}`,
+        ),
         validation_command: failed ? failed.argv.join(" ") : commands.map((c) => c.argv.join(" ")).join(" && "),
         exit_code: failed?.exit_code ?? null,
         output_excerpt: [validator.reasons.join("\n"), failed?.id ?? ""].filter(Boolean).join("\n"),
+        test_results: validator.command_results
+          .map((row) => `${row.id} exit=${row.exit_code} ${row.status}`)
+          .join("; "),
         prior_attempts: signatures,
         constraints: opts.contract.constraints,
       });
@@ -319,6 +326,10 @@ export async function settleAuthorizedDelivery(opts: {
       objective: opts.contract.objective,
       criteria: opts.contract.criteria.map((c) => c.description),
       failure,
+      evidence: collectWorkspaceRepairEvidence(
+        opts.workspace,
+        `${opts.session_id}-attempt-${promptAttempt}`,
+      ),
       output_excerpt: exec?.stderr || exec?.stdout || "",
       exit_code: exec?.exit_code ?? null,
       prior_attempts: signatures,
