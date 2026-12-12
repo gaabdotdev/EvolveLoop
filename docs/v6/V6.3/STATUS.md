@@ -11,7 +11,7 @@ Legenda: **implementado** tem código e teste neste incremento. **parcial** reut
 | Runtime IPC | parcial. UDS existente + `hello` / `subscribe` / monitor opcionais. Sem porta de rede | `orchestrator/src/v3/daemon/uds.ts` |
 | Persistent runtime | parcial. O daemon já sobrevive ao detach do cliente. Não há processo supervisor novo nem retomada após reboot | daemon UDS |
 | Session management | parcial. Comandos e StateDB anteriores. Sem session switcher novo | — |
-| Live execution | parcial. `formatTimeline` só imprime eventos reais. A TUI Ink ainda usa a janela de 5 linhas e não consome este log | `timeline.ts`, `cli/tui/` |
+| Live execution | parcial. A TUI mostra o Command Center no ecrã inicial e durante a execução. A timeline só lista eventos já gravados no JSONL. Os estágios do orquestrador ainda não emitem esses eventos | `cli/tui/CommandCenter.tsx`, `view.ts` |
 | Agent dashboard | planejado | — |
 | Mouse | não suportado neste incremento. Teclado do shell anterior continua | `keybindings.ts` |
 | Keyboard / command palette | parcial. Filtro puro. Atalho reservado `Ctrl+K`, não ligado. `Ctrl+P` continua pausa | `palette.ts`, `docs/v0/CLI-KEYBINDINGS.md` |

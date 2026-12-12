@@ -21,3 +21,16 @@ export {
   type PaletteItem,
 } from "./palette.js";
 export { resolveTerminalDensity, type TerminalDensity } from "./layout-density.js";
+export {
+  executionEventLogPath,
+  loadCommandCenterSnapshot,
+  type CommandCenterAgent,
+  type CommandCenterSnapshot,
+} from "./snapshot.js";
+export {
+  COMMAND_CENTER_AREAS,
+  commandCenterPalette,
+  renderCommandCenterLines,
+  type CenterLine,
+  type CommandCenterArea,
+} from "./view.js";

@@ -23,6 +23,14 @@ import { HomeResume } from "./HomeResume.js";
 import { buildHomeResumeView, type HomeResumeView } from "./home-resume.js";
 import { buildPlanDisplay, type PlanDisplayFields } from "./plan-display.js";
 import { resolveLayoutMode } from "./layout-narrow.js";
+import { CommandCenter } from "./CommandCenter.js";
+import { loadCommandCenterSnapshot } from "../../v3/command-center/snapshot.js";
+import { resolveTerminalDensity } from "../../v3/command-center/layout-density.js";
+import {
+  COMMAND_CENTER_AREAS,
+  renderCommandCenterLines,
+  type CommandCenterArea,
+} from "../../v3/command-center/view.js";
 import { ApprovalPanel, type ApprovalPanelAction } from "./ApprovalPanel.js";
 import {
   TASK_CONTROL_SHORTCUTS,
@@ -133,6 +141,10 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
   const [homeView, setHomeView] = useState<HomeResumeView | null>(null);
   const [columns, setColumns] = useState(process.stdout.columns ?? 80);
   const [rows, setRows] = useState(process.stdout.rows ?? 24);
+  const [centerArea, setCenterArea] = useState<CommandCenterArea>("dashboard");
+  const [navMode, setNavMode] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [centerQuery, setCenterQuery] = useState("");
 
   const [pendingIntent, setPendingIntent] = useState("");
   const [questions, setQuestions] = useState<GrillMeQuestion[]>([]);
@@ -165,6 +177,23 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
   const needProvider =
     !userBackendCfg.effective || needsInlineProviderSetup(providerSnap);
   const layout = useMemo(() => resolveLayoutMode(columns, rows), [columns, rows]);
+  const centerSnapshot = useMemo(
+    () => loadCommandCenterSnapshot(workspace),
+    [workspace, footerTick],
+  );
+  const centerLines = useMemo(
+    () =>
+      renderCommandCenterLines({
+        snapshot: centerSnapshot,
+        area: centerArea,
+        density: resolveTerminalDensity(columns, rows),
+        nav: navMode,
+        paletteOpen,
+        query: centerQuery,
+        paused,
+      }),
+    [centerSnapshot, centerArea, columns, rows, navMode, paletteOpen, centerQuery, paused],
+  );
 
   const refreshHome = useCallback(() => {
     const session = detectWorkspaceSession(workspace);
@@ -330,6 +359,49 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
       interruptArmedAt.current = 0;
       appendSystem(taskControlMessage("detach").message_pt);
       finish({ detached: true, exit_code: 0 });
+      return;
+    }
+    if (key.ctrl && input === "k" && (phase === "ready" || phase === "busy")) {
+      setNavMode((value) => !value);
+      setPaletteOpen(false);
+      setCenterQuery("");
+      return;
+    }
+    if (navMode && (phase === "ready" || phase === "busy")) {
+      if (key.escape) {
+        if (paletteOpen) setPaletteOpen(false);
+        else setNavMode(false);
+        setCenterQuery("");
+        return;
+      }
+      if (input === "/") {
+        setPaletteOpen(true);
+        setCenterQuery("");
+        return;
+      }
+      const areaIndex = ["1", "2", "3", "4", "5"].indexOf(input);
+      if (areaIndex >= 0 && !paletteOpen) {
+        const next = COMMAND_CENTER_AREAS[areaIndex];
+        if (next) setCenterArea(next);
+        return;
+      }
+      if ((key.leftArrow || key.rightArrow) && !paletteOpen) {
+        setCenterArea((current) => {
+          const index = COMMAND_CENTER_AREAS.indexOf(current);
+          const step = key.rightArrow ? 1 : -1;
+          const wrapped = (index + step + COMMAND_CENTER_AREAS.length) % COMMAND_CENTER_AREAS.length;
+          return COMMAND_CENTER_AREAS[wrapped] ?? current;
+        });
+        return;
+      }
+      if (paletteOpen && key.backspace) {
+        setCenterQuery((value) => value.slice(0, -1));
+        return;
+      }
+      if (paletteOpen && input && !key.ctrl && !key.meta) {
+        setCenterQuery((value) => value + input);
+        return;
+      }
       return;
     }
     if (key.ctrl && input === "p") {
@@ -873,6 +945,7 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
       ) : null}
 
       <Box flexDirection="column" flexGrow={1}>
+        {phase === "ready" || phase === "busy" ? <CommandCenter lines={centerLines} /> : null}
         {bodyHistory.map((entry) => (
           <HistoryLine key={entry.id} entry={entry} />
         ))}
@@ -946,7 +1019,10 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
         {phase === "ready" ? (
           <Box flexDirection="column">
             {homeView ? <HomeResume view={homeView} narrow={layout.narrow} /> : null}
-            {slashHint ? (
+            {navMode ? (
+              <Text dimColor>Esc para escrever a task.</Text>
+            ) : null}
+            {slashHint && !navMode ? (
               <Box flexDirection="column" marginBottom={0}>
                 {SLASH_COMMANDS.filter(
                   (c) =>
@@ -960,6 +1036,7 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
                 ))}
               </Box>
             ) : null}
+            {navMode ? null : (
             <MultilineInput
               block
               prompt="→ "
@@ -975,6 +1052,7 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
               }}
               onSubmit={handleIntent}
             />
+            )}
           </Box>
         ) : null}
       </Box>
