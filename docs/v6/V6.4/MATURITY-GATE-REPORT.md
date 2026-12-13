@@ -3,6 +3,7 @@
 Worktree: `/home/gaab/Documentos/evolveloop-v6.4-benchmarks`  
 Branch: `test/v6.4-real-project-benchmarks`  
 Partida: `289fce6e018860e4e1f9eb067b063b552e0c49f9`  
+Commits deste gate: `e324e12`, `fb97240`  
 Relatório: 2026-12-12
 
 `V6.4 MATURITY GATE: NOT PASSED`
