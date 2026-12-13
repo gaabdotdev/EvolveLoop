@@ -1,0 +1,114 @@
+{
+  "kind": "v64_recovery_reliability",
+  "scenario": "C",
+  "mock": false,
+  "provider": "ollama",
+  "model": "qwen3:8b",
+  "workspace": "/tmp/v64-rr-c-lDLwD0",
+  "latency_ms": 19735,
+  "objective": "make add and mul both correct: add sums, mul multiplies",
+  "result": {
+    "delivery": "DELIVERY_ACCEPTED",
+    "mso_state": "TRUE-FULL-PASS",
+    "message_pt": "Entrega aceite pelo Core depois da validação determinística.",
+    "repair_attempts": 1,
+    "continuation": "logical_resume",
+    "model_used": "qwen3:8b"
+  },
+  "check": {
+    "file": "lib.mjs",
+    "body": "const add = (a, b) => a + b;\nconst mul = (a, b) => a * b;\n\nexport { add, mul };",
+    "passes_predicate": true
+  },
+  "repair_history": [
+    {
+      "attempt": 1,
+      "signature": "test:COMMANDS_FAILED:command_failed:test:EXIT_NONZERO",
+      "failure_class": "test",
+      "continuation": "logical_resume",
+      "prompt_path": "/tmp/v64-rr-c-lDLwD0/.evolveloop/harness-prompts/mso-3e3e2e3a-bd80-4034-975c-46ba5beb565d-attempt-1.md",
+      "at": "2026-12-13T17:33:58.628Z",
+      "outcome": "REPAIR_EFFECTIVE",
+      "strategy": "baseline",
+      "workspace_hash_before": "daa8a6a6dd171634b572e1b36830456d85310ad36a4c0641bb29a9bbe5a13d61",
+      "workspace_hash_after": "c1dfad06dc8de5876817976215c1b9b14109be1942fc474bdf4d6be2001df1ea"
+    }
+  ],
+  "event_types": [
+    "agent.tool.failed",
+    "verification.started",
+    "verification.failed",
+    "recovery.started",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "verification.started",
+    "verification.completed",
+    "verification.completed",
+    "run.completed"
+  ],
+  "recovery_events": [
+    {
+      "type": "recovery.started",
+      "summary": "Logical resume attempt 1 for test",
+      "metadata": {
+        "provenance": "native_event",
+        "continuation": "logical_resume",
+        "native_resume": false,
+        "prompt_path": "/tmp/v64-rr-c-lDLwD0/.evolveloop/harness-prompts/mso-3e3e2e3a-bd80-4034-975c-46ba5beb565d-attempt-1.md",
+        "strategy": "baseline",
+        "workspace_hash": "daa8a6a6dd171634b572e1b36830456d85310ad36a4c0641bb29a9bbe5a13d61"
+      }
+    }
+  ],
+  "docker_evidence": [
+    {
+      "container_id": "469fdfda5afc990108cdb34f2f8c52eab7f79e0b45f575feec2acb2411386886",
+      "image_digest": "sha256:bf8527eb54c3680e728d5b4b383a8ba730d72dae7236fbc8dff97ed6b224a731",
+      "command": "node --test test.mjs",
+      "exit_code": 127,
+      "status": "exited",
+      "stdout_ref": "artifact://docker/469fdfda5afc/stdout",
+      "stderr_ref": "artifact://docker/469fdfda5afc/stderr",
+      "workspace_id": "/tmp/v64-rr-c-lDLwD0",
+      "workspace_hash": "60e104684f65db618a5ec355c25de944577ea38449be8201dbc4715aa1862691",
+      "started_at": "2026-12-13T17:33:52.102Z",
+      "finished_at": "2026-12-13T17:33:53.686Z",
+      "duration_ms": 1584,
+      "cleanup_status": "completed"
+    },
+    {
+      "container_id": "741968eea29b4e8deccecc39a8199e37010ab662a16b9a6f12fa21be29b6e5a3",
+      "image_digest": "sha256:bf8527eb54c3680e728d5b4b383a8ba730d72dae7236fbc8dff97ed6b224a731",
+      "command": "which node",
+      "exit_code": 1,
+      "status": "exited",
+      "stdout_ref": "artifact://docker/741968eea29b/stdout",
+      "stderr_ref": "artifact://docker/741968eea29b/stderr",
+      "workspace_id": "/tmp/v64-rr-c-lDLwD0",
+      "workspace_hash": "60e104684f65db618a5ec355c25de944577ea38449be8201dbc4715aa1862691",
+      "started_at": "2026-12-13T17:33:55.266Z",
+      "finished_at": "2026-12-13T17:33:57.274Z",
+      "duration_ms": 2008,
+      "cleanup_status": "completed"
+    }
+  ],
+  "log_tail": [
+    "Iniciando execução autorizada para gc-5919444441…",
+    "Objetivo: make add and mul both correct: add sums, mul multiplies",
+    "Session mso-3e3e2e3a-bd80-4034-975c-46ba5beb565d criada (início).",
+    "Session → carregando",
+    "Session → analisando",
+    "Session → decompondo",
+    "Session → delegando",
+    "Session → aguardando agents (backend=ollama · model=qwen3:8b · kind=api_runtime)…",
+    "Session → validando (backend=ollama status=ok)",
+    "Validação determinística em curso.",
+    "Session → delegando (reparo 1, strategy=baseline, mesma sessão, invocação nova)",
+    "Validação determinística em curso.",
+    "Session → concluída (verificada)"
+  ]
+}

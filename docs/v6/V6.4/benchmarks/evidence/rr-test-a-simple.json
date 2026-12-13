@@ -1,0 +1,162 @@
+{
+  "kind": "v64_recovery_reliability",
+  "scenario": "A",
+  "mock": false,
+  "provider": "ollama",
+  "model": "qwen3:8b",
+  "workspace": "/tmp/v64-rr-a-3svhq8",
+  "latency_ms": 60953,
+  "objective": "backend add must return the sum of both arguments",
+  "result": {
+    "delivery": "DELIVERY_ACCEPTED",
+    "mso_state": "TRUE-FULL-PASS",
+    "message_pt": "Entrega aceite pelo Core depois da validação determinística.",
+    "repair_attempts": 2,
+    "continuation": "logical_resume",
+    "model_used": "qwen3:8b"
+  },
+  "check": {
+    "file": "lib.mjs",
+    "body": "export function add(a, b) {\n  return a + b;\n}",
+    "passes_predicate": true
+  },
+  "repair_history": [
+    {
+      "attempt": 1,
+      "signature": "test:COMMANDS_FAILED:command_failed:test:EXIT_NONZERO",
+      "failure_class": "test",
+      "continuation": "logical_resume",
+      "prompt_path": "/tmp/v64-rr-a-3svhq8/.evolveloop/harness-prompts/mso-3f92d157-4040-483d-a639-1d2b6f1ee341-attempt-1.md",
+      "at": "2026-12-13T17:09:27.173Z",
+      "outcome": "REPAIR_NO_EFFECT",
+      "strategy": "baseline",
+      "workspace_hash_before": "133cb0c4e4499e75df6c2ff08cc20017b18eca9e31ae15ee7a75e9bc6bacba66",
+      "workspace_hash_after": "133cb0c4e4499e75df6c2ff08cc20017b18eca9e31ae15ee7a75e9bc6bacba66"
+    },
+    {
+      "attempt": 2,
+      "signature": "test:COMMANDS_FAILED:command_failed:test:EXIT_NONZERO",
+      "failure_class": "test",
+      "continuation": "logical_resume",
+      "prompt_path": "/tmp/v64-rr-a-3svhq8/.evolveloop/harness-prompts/mso-3f92d157-4040-483d-a639-1d2b6f1ee341-attempt-2.md",
+      "at": "2026-12-13T17:09:42.854Z",
+      "outcome": "REPAIR_EFFECTIVE",
+      "strategy": "include_source_excerpt",
+      "workspace_hash_before": "133cb0c4e4499e75df6c2ff08cc20017b18eca9e31ae15ee7a75e9bc6bacba66",
+      "workspace_hash_after": "b3559344f42385f462a943a41a85aa4412d1492967e97b24cd74f1fecfc7ac17"
+    }
+  ],
+  "event_types": [
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "verification.started",
+    "verification.failed",
+    "recovery.started",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "recovery.no_effect",
+    "recovery.strategy_updated",
+    "verification.started",
+    "verification.failed",
+    "recovery.started",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "verification.started",
+    "verification.completed",
+    "verification.completed",
+    "run.completed"
+  ],
+  "recovery_events": [
+    {
+      "type": "recovery.started",
+      "summary": "Logical resume attempt 1 for test",
+      "metadata": {
+        "provenance": "native_event",
+        "continuation": "logical_resume",
+        "native_resume": false,
+        "prompt_path": "/tmp/v64-rr-a-3svhq8/.evolveloop/harness-prompts/mso-3f92d157-4040-483d-a639-1d2b6f1ee341-attempt-1.md",
+        "strategy": "baseline",
+        "workspace_hash": "133cb0c4e4499e75df6c2ff08cc20017b18eca9e31ae15ee7a75e9bc6bacba66"
+      }
+    },
+    {
+      "type": "recovery.no_effect",
+      "summary": "REPAIR_NO_EFFECT on attempt 1",
+      "metadata": {
+        "provenance": "native_event",
+        "code": "REPAIR_NO_EFFECT",
+        "detail": "Workspace hash unchanged after repair attempt",
+        "strategy": "baseline",
+        "workspace_hash": "133cb0c4e4499e75df6c2ff08cc20017b18eca9e31ae15ee7a75e9bc6bacba66"
+      }
+    },
+    {
+      "type": "recovery.strategy_updated",
+      "summary": "Repair strategy baseline → include_source_excerpt",
+      "metadata": {
+        "provenance": "native_event",
+        "from": "baseline",
+        "to": "include_source_excerpt",
+        "reason": "REPAIR_NO_EFFECT"
+      }
+    },
+    {
+      "type": "recovery.started",
+      "summary": "Logical resume attempt 2 for test",
+      "metadata": {
+        "provenance": "native_event",
+        "continuation": "logical_resume",
+        "native_resume": false,
+        "prompt_path": "/tmp/v64-rr-a-3svhq8/.evolveloop/harness-prompts/mso-3f92d157-4040-483d-a639-1d2b6f1ee341-attempt-2.md",
+        "strategy": "include_source_excerpt",
+        "workspace_hash": "133cb0c4e4499e75df6c2ff08cc20017b18eca9e31ae15ee7a75e9bc6bacba66"
+      }
+    }
+  ],
+  "docker_evidence": [
+    {
+      "container_id": "9c78e654435ba36ba849468161208348b3bf110c89ccd369da5dd46365a338d8",
+      "image_digest": "sha256:bf8527eb54c3680e728d5b4b383a8ba730d72dae7236fbc8dff97ed6b224a731",
+      "command": "node --test test.mjs",
+      "exit_code": 127,
+      "status": "exited",
+      "stdout_ref": "artifact://docker/9c78e654435b/stdout",
+      "stderr_ref": "artifact://docker/9c78e654435b/stderr",
+      "workspace_id": "/tmp/v64-rr-a-3svhq8",
+      "workspace_hash": "3966e889e51b02cd8691f61d07664bd402d6000d8ba3c15262b764667d6eab9d",
+      "started_at": "2026-12-13T17:09:38.103Z",
+      "finished_at": "2026-12-13T17:09:40.463Z",
+      "duration_ms": 2359,
+      "cleanup_status": "completed"
+    }
+  ],
+  "log_tail": [
+    "Iniciando execução autorizada para gc-e27542d395…",
+    "Objetivo: backend add must return the sum of both arguments",
+    "Session mso-3f92d157-4040-483d-a639-1d2b6f1ee341 criada (início).",
+    "Session → carregando",
+    "Session → analisando",
+    "Session → decompondo",
+    "Session → delegando",
+    "Session → aguardando agents (backend=ollama · model=qwen3:8b · kind=api_runtime)…",
+    "Especialista engineering-backend-architect em execução.",
+    "Especialista engineering-gaussdb-expert em execução.",
+    "Especialista gis-cartography-designer em execução.",
+    "Session → validando (backend=ollama status=ok)",
+    "Validação determinística em curso.",
+    "Session → delegando (reparo 1, strategy=baseline, mesma sessão, invocação nova)",
+    "Estratégia de reparo actualizada: baseline → include_source_excerpt",
+    "Validação determinística em curso.",
+    "Session → delegando (reparo 2, strategy=include_source_excerpt, mesma sessão, invocação nova)",
+    "Validação determinística em curso.",
+    "Session → concluída (verificada)"
+  ]
+}

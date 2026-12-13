@@ -65,6 +65,10 @@ export function buildVerifierPrompt(input: VerifierPackage): string {
     `Diff excerpt: ${input.diff_excerpt || "(none)"}`,
     `Test results: ${input.test_results || "(none)"}`,
     `Evidence refs: ${input.evidence_refs.join(", ") || "(none)"}`,
+    "Decision rules:",
+    "- If every listed test exit is 0 and the criteria are met by the evidence, verdict MUST be PASS.",
+    "- If any listed test exit is non-zero, verdict MUST be FAIL.",
+    "- Use INCONCLUSIVE only when test results or criteria evidence are missing.",
     "Reply with one JSON object and no other text:",
     '{"task_id":"...","verdict":"PASS|FAIL|INCONCLUSIVE","findings":[],"acceptance_checks":[{"id":"...","met":true}],"evidence_refs":[],"unsupported_claims":[]}',
   ].join("\n");
@@ -85,7 +89,8 @@ export function parseVerifierVerdict(text: string, taskId: string, sessionId: st
   if (start < 0 || end <= start) return base();
   try {
     const parsed = JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>;
-    const verdict = parsed.verdict;
+    const rawVerdict = parsed.verdict ?? parsed.status;
+    const verdict = typeof rawVerdict === "string" ? rawVerdict.toUpperCase() : rawVerdict;
     const name: VerifierVerdictName =
       verdict === "PASS" || verdict === "FAIL" || verdict === "INCONCLUSIVE" ? verdict : "INCONCLUSIVE";
     const checks = Array.isArray(parsed.acceptance_checks)

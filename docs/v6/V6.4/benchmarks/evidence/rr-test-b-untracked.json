@@ -1,0 +1,108 @@
+{
+  "kind": "v64_recovery_reliability",
+  "scenario": "B",
+  "mock": false,
+  "provider": "ollama",
+  "model": "qwen3:8b",
+  "workspace": "/tmp/v64-rr-b-rM2NCF",
+  "latency_ms": 329857,
+  "objective": "fix untracked lib.mjs so add returns plus not minus",
+  "result": {
+    "delivery": "DELIVERY_ACCEPTED",
+    "mso_state": "TRUE-FULL-PASS",
+    "message_pt": "Entrega aceite pelo Core depois da validação determinística.",
+    "repair_attempts": 2,
+    "continuation": "logical_resume",
+    "model_used": "qwen3:8b"
+  },
+  "check": {
+    "file": "lib.mjs",
+    "body": "export function add(a, b) {\n  return a + b;\n}\n\nexport function subtract(a, b) {\n  return a - b;\n}\n\nexport function multiply(a, b) {\n  return a * b;\n}\n\nexport function divide(a, b) {\n  if (b === 0) {\n    throw new Error('Division by zero');\n  }\n  return a / b;\n}",
+    "passes_predicate": true
+  },
+  "repair_history": [
+    {
+      "attempt": 1,
+      "signature": "test:COMMANDS_FAILED:command_failed:test:EXIT_NONZERO",
+      "failure_class": "test",
+      "continuation": "logical_resume",
+      "prompt_path": "/tmp/v64-rr-b-rM2NCF/.evolveloop/harness-prompts/mso-5be3c7ea-999c-4c98-80c9-5b0259f1c9d5-attempt-1.md",
+      "at": "2026-12-13T17:21:07.526Z",
+      "outcome": "REPAIR_EFFECTIVE",
+      "strategy": "baseline",
+      "workspace_hash_before": "5368b9181cccfe1909f368a67b3a0242cfd56ffc1bb54bb5b29f9990e947972e",
+      "workspace_hash_after": "320bed0e0e1d139e7f79c81598d04c48be83faf7964a5e6db2c0ee19017c6a46"
+    },
+    {
+      "attempt": 2,
+      "signature": "provider:CONNECTION_ERROR:fetch failed",
+      "failure_class": "provider",
+      "continuation": "logical_resume",
+      "prompt_path": "/tmp/v64-rr-b-rM2NCF/.evolveloop/harness-prompts/mso-5be3c7ea-999c-4c98-80c9-5b0259f1c9d5-attempt-2.md",
+      "at": "2026-12-13T17:21:07.538Z"
+    }
+  ],
+  "event_types": [
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "verification.started",
+    "verification.failed",
+    "recovery.started",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "recovery.started",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "verification.started",
+    "verification.completed",
+    "verification.completed",
+    "run.completed"
+  ],
+  "recovery_events": [
+    {
+      "type": "recovery.started",
+      "summary": "Logical resume attempt 1 for test",
+      "metadata": {
+        "provenance": "native_event",
+        "continuation": "logical_resume",
+        "native_resume": false,
+        "prompt_path": "/tmp/v64-rr-b-rM2NCF/.evolveloop/harness-prompts/mso-5be3c7ea-999c-4c98-80c9-5b0259f1c9d5-attempt-1.md",
+        "strategy": "baseline",
+        "workspace_hash": "5368b9181cccfe1909f368a67b3a0242cfd56ffc1bb54bb5b29f9990e947972e"
+      }
+    },
+    {
+      "type": "recovery.started",
+      "summary": "Logical resume after provider",
+      "metadata": {
+        "provenance": "native_event",
+        "continuation": "logical_resume",
+        "native_resume": false
+      }
+    }
+  ],
+  "docker_evidence": [],
+  "log_tail": [
+    "Iniciando execução autorizada para gc-0852fda773…",
+    "Objetivo: fix untracked lib.mjs so add returns plus not minus",
+    "Session mso-5be3c7ea-999c-4c98-80c9-5b0259f1c9d5 criada (início).",
+    "Session → carregando",
+    "Session → analisando",
+    "Session → decompondo",
+    "Session → delegando",
+    "Session → aguardando agents (backend=ollama · model=qwen3:8b · kind=api_runtime)…",
+    "Session → validando (backend=ollama status=failed)",
+    "Validação determinística em curso.",
+    "Session → delegando (reparo 1, strategy=baseline, mesma sessão, invocação nova)",
+    "Validação determinística em curso.",
+    "Session → concluída (verificada)"
+  ]
+}

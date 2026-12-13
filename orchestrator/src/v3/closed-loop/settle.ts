@@ -19,6 +19,7 @@ import { buildRepairContext, collectWorkspaceRepairEvidence } from "./repair.js"
 import {
   canAdaptRepairStrategy,
   detectRepairEffect,
+  loadUntrackedExcerpts,
   nextRepairStrategy,
   type RepairAttemptRecord,
   type RepairOutcomeCode,
@@ -211,17 +212,41 @@ export async function settleAuthorizedDelivery(opts: {
       if (validator.status === "TRUE_FULL_PASS") {
         if (opts.ai_verifier) {
           const evidence = collectWorkspaceRepairEvidence(opts.workspace, `${opts.session_id}-verify`);
-          let verdict: Awaited<ReturnType<NonNullable<typeof opts.ai_verifier>>>;
-          try {
-            verdict = await opts.ai_verifier({
+          const untrackedExcerpts = loadUntrackedExcerpts(evidence);
+          const verifierDiff =
+            evidence.diff_excerpt.trim() ||
+            (untrackedExcerpts.length
+              ? `Untracked recoverable excerpts:\n${untrackedExcerpts.join("\n")}`
+              : "");
+          const invokeVerifier = () =>
+            opts.ai_verifier!({
               objective: opts.contract.objective,
               criteria: opts.contract.criteria.map((item) => item.description ?? item.id),
-              diff_excerpt: evidence.diff_excerpt,
+              diff_excerpt: verifierDiff,
               test_results: validator.command_results
                 .map((result) => `${result.id} exit=${result.exit_code ?? "null"} ${result.status}`)
                 .join("; "),
               worker_session_id: opts.session_id,
             });
+          let verdict: Awaited<ReturnType<NonNullable<typeof opts.ai_verifier>>>;
+          try {
+            verdict = await invokeVerifier();
+            // One retry on INCONCLUSIVE only. FAIL stays FAIL; Core still requires PASS.
+            if (verdict.verdict === "INCONCLUSIVE") {
+              note({
+                type: "verification.failed",
+                summary: "AI verifier INCONCLUSIVE — retrying once",
+                severity: "warning",
+                metadata: {
+                  provenance: "native_event",
+                  verdict: "INCONCLUSIVE",
+                  retry: true,
+                  verifier_session_id: verdict.session_id,
+                  limitation: verdict.limitation ?? null,
+                },
+              });
+              verdict = await invokeVerifier();
+            }
           } catch (err) {
             return block(
               classifyFailure({

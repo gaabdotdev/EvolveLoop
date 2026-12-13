@@ -1,0 +1,14 @@
+{
+  "kind": "v64_rr_scenarios_summary",
+  "at": "2026-12-13T17:34:01.469Z",
+  "results": [
+    {
+      "scenario": "C",
+      "delivery": "DELIVERY_ACCEPTED",
+      "repair_attempts": 1,
+      "passes_predicate": true,
+      "workspace": "/tmp/v64-rr-c-lDLwD0",
+      "out": "rr-test-c-persistent.json"
+    }
+  ]
+}
