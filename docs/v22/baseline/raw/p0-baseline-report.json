@@ -8,7 +8,7 @@
   "ollama_hybrid": "NOT_MEASURED",
   "model_id": "deterministic-provider",
   "tokenizer": "tiktoken:cl100k_base",
-  "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+  "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
   "n": 3,
   "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
   "tasks_sha256": "eaff6a1b2a3af5b6e8c03cbb778e19840dec4b54c7b25e31763b26326f13f8c1",
@@ -20,7 +20,7 @@
   "canonical_max_input_tokens": 22000,
   "dispersion_declaration": "zero_expected_deterministic_for_input_tokens",
   "path_normalization": "stable_relative",
-  "measured_at": "2026-11-22T20:53:26.695Z",
+  "measured_at": "2026-12-13T17:35:13.093Z",
   "compaction_contract": {
     "status": "UNAVAILABLE",
     "fidelity": "UNAVAILABLE",
@@ -47,7 +47,7 @@
       "quality_b0": 1,
       "quality_v22": 1,
       "quality_v22_gte_b0": true,
-      "raw_input_delta": -195353,
+      "raw_input_delta": -192027,
       "savings_counted": true,
       "deterministic_context_savings_status": "PASS",
       "deterministic_context_evidence_class": "MEASURED_DETERMINISTIC_CONTEXT",
@@ -57,9 +57,9 @@
           "arm": "B0",
           "role": "V2",
           "evidence_class": "OFFICIAL_BASELINE",
-          "input_tokens": 217380,
+          "input_tokens": 213811,
           "input_tokens_status": "PASS",
-          "retrieval_input_tokens": 217380,
+          "retrieval_input_tokens": 213811,
           "output_tokens": "NOT_MEASURED",
           "output_tokens_status": "NOT_MEASURED",
           "cache_read_tokens": "NOT_MEASURED",
@@ -68,7 +68,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 356.07033566666695,
+          "latency_ms": 375.0847096666667,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -91,7 +91,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 23.4964512429465,
+              "value": 5.499874608781081,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -106,7 +106,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 1,
@@ -146,6 +146,7 @@
             "docs/v1/evidence/gate-tok-20261121T205455Z/01-v0-baseline-reference.json",
             "docs/v1/evidence/gate-tok-20261121T210140Z/01-v0-baseline-reference.json",
             "docs/v3/evidence/audit-mso-20261122T012324Z/gates/AUD-STUB-05-ts-prune.txt",
+            "docs/v6/V6.4/benchmarks/evidence/m03-verifier-fail.json",
             "fixtures/evolveloop-wiki-vault/projects/evolveloop/pages/knowledge-hit-excerpt-cap.md",
             "global-skills/subagent-driven-development/SKILL.md",
             "global-skills/ui-ux-pro-max/SKILL.md",
@@ -156,15 +157,14 @@
             "orchestrator/package-lock.json",
             "orchestrator/src/capabilities/results.ts",
             "orchestrator/src/cli/tui/goal-display.ts",
-            "orchestrator/src/context/budget.ts",
-            "orchestrator/src/jobs/checkpoint.ts"
+            "orchestrator/src/context/budget.ts"
           ],
           "runs": [
             {
               "repetition": 1,
-              "input_tokens": 217380,
-              "retrieval_input_tokens": 217380,
-              "latency_ms": 383.15277100000003,
+              "input_tokens": 213811,
+              "retrieval_input_tokens": 213811,
+              "latency_ms": 374.36579800000004,
               "reread_count": 0,
               "paths_read": [
                 "docs/architecture/v2.2/EVOLVELOOP_V2.2_GOALS.md",
@@ -200,6 +200,7 @@
                 "docs/v1/evidence/gate-tok-20261121T205455Z/01-v0-baseline-reference.json",
                 "docs/v1/evidence/gate-tok-20261121T210140Z/01-v0-baseline-reference.json",
                 "docs/v3/evidence/audit-mso-20261122T012324Z/gates/AUD-STUB-05-ts-prune.txt",
+                "docs/v6/V6.4/benchmarks/evidence/m03-verifier-fail.json",
                 "fixtures/evolveloop-wiki-vault/projects/evolveloop/pages/knowledge-hit-excerpt-cap.md",
                 "global-skills/subagent-driven-development/SKILL.md",
                 "global-skills/ui-ux-pro-max/SKILL.md",
@@ -210,8 +211,7 @@
                 "orchestrator/package-lock.json",
                 "orchestrator/src/capabilities/results.ts",
                 "orchestrator/src/cli/tui/goal-display.ts",
-                "orchestrator/src/context/budget.ts",
-                "orchestrator/src/jobs/checkpoint.ts"
+                "orchestrator/src/context/budget.ts"
               ],
               "quality": 1,
               "quality_checks": [
@@ -225,9 +225,9 @@
             },
             {
               "repetition": 2,
-              "input_tokens": 217380,
-              "retrieval_input_tokens": 217380,
-              "latency_ms": 343.9396120000001,
+              "input_tokens": 213811,
+              "retrieval_input_tokens": 213811,
+              "latency_ms": 380.9086870000001,
               "reread_count": 0,
               "paths_read": [
                 "docs/architecture/v2.2/EVOLVELOOP_V2.2_GOALS.md",
@@ -263,6 +263,7 @@
                 "docs/v1/evidence/gate-tok-20261121T205455Z/01-v0-baseline-reference.json",
                 "docs/v1/evidence/gate-tok-20261121T210140Z/01-v0-baseline-reference.json",
                 "docs/v3/evidence/audit-mso-20261122T012324Z/gates/AUD-STUB-05-ts-prune.txt",
+                "docs/v6/V6.4/benchmarks/evidence/m03-verifier-fail.json",
                 "fixtures/evolveloop-wiki-vault/projects/evolveloop/pages/knowledge-hit-excerpt-cap.md",
                 "global-skills/subagent-driven-development/SKILL.md",
                 "global-skills/ui-ux-pro-max/SKILL.md",
@@ -273,8 +274,7 @@
                 "orchestrator/package-lock.json",
                 "orchestrator/src/capabilities/results.ts",
                 "orchestrator/src/cli/tui/goal-display.ts",
-                "orchestrator/src/context/budget.ts",
-                "orchestrator/src/jobs/checkpoint.ts"
+                "orchestrator/src/context/budget.ts"
               ],
               "quality": 1,
               "quality_checks": [
@@ -288,9 +288,9 @@
             },
             {
               "repetition": 3,
-              "input_tokens": 217380,
-              "retrieval_input_tokens": 217380,
-              "latency_ms": 341.11862400000064,
+              "input_tokens": 213811,
+              "retrieval_input_tokens": 213811,
+              "latency_ms": 369.979644,
               "reread_count": 0,
               "paths_read": [
                 "docs/architecture/v2.2/EVOLVELOOP_V2.2_GOALS.md",
@@ -326,6 +326,7 @@
                 "docs/v1/evidence/gate-tok-20261121T205455Z/01-v0-baseline-reference.json",
                 "docs/v1/evidence/gate-tok-20261121T210140Z/01-v0-baseline-reference.json",
                 "docs/v3/evidence/audit-mso-20261122T012324Z/gates/AUD-STUB-05-ts-prune.txt",
+                "docs/v6/V6.4/benchmarks/evidence/m03-verifier-fail.json",
                 "fixtures/evolveloop-wiki-vault/projects/evolveloop/pages/knowledge-hit-excerpt-cap.md",
                 "global-skills/subagent-driven-development/SKILL.md",
                 "global-skills/ui-ux-pro-max/SKILL.md",
@@ -336,8 +337,7 @@
                 "orchestrator/package-lock.json",
                 "orchestrator/src/capabilities/results.ts",
                 "orchestrator/src/cli/tui/goal-display.ts",
-                "orchestrator/src/context/budget.ts",
-                "orchestrator/src/jobs/checkpoint.ts"
+                "orchestrator/src/context/budget.ts"
               ],
               "quality": 1,
               "quality_checks": [
@@ -355,9 +355,9 @@
           "arm": "V2.2",
           "role": "V2.2",
           "evidence_class": "PROJECT_WIKI_PICKUP_BUDGET",
-          "input_tokens": 22027,
+          "input_tokens": 21784,
           "input_tokens_status": "PASS",
-          "retrieval_input_tokens": 21409,
+          "retrieval_input_tokens": 21166,
           "output_tokens": "NOT_MEASURED",
           "output_tokens_status": "NOT_MEASURED",
           "cache_read_tokens": "NOT_MEASURED",
@@ -366,7 +366,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 1223.0291773333336,
+          "latency_ms": 1882.873178666667,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -389,7 +389,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 143.9327083006593,
+              "value": 132.78219228787455,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -404,18 +404,17 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 1,
           "quality_status": "PASS",
           "verifier_pass": true,
           "paths_read": [
-            "orchestrator/src/providers/deterministic/shell.ts",
-            "orchestrator/src/registry/registry-builder.ts",
+            "orchestrator/src/providers/deterministic/system.ts",
             "orchestrator/src/capabilities/results.ts",
-            "orchestrator/src/cli/run-engine.ts",
             "orchestrator/src/providers/deterministic/git.ts",
+            "orchestrator/src/v3/closed-loop/repair.ts",
             "orchestrator/src/providers/deterministic/filesystem.ts",
             "docs/internal/historical/evals/docs-evals/experiments/V22-BENCH/tasks-held-out-frozen.json",
             "docs/internal/historical/evals/docs-evals/results/EVIDENCE-QUALITY.yaml",
@@ -431,16 +430,15 @@
           "runs": [
             {
               "repetition": 1,
-              "input_tokens": 22027,
-              "retrieval_input_tokens": 21409,
-              "latency_ms": 1389.0253429999998,
+              "input_tokens": 21784,
+              "retrieval_input_tokens": 21166,
+              "latency_ms": 2032.315323,
               "reread_count": 0,
               "paths_read": [
-                "orchestrator/src/providers/deterministic/shell.ts",
-                "orchestrator/src/registry/registry-builder.ts",
+                "orchestrator/src/providers/deterministic/system.ts",
                 "orchestrator/src/capabilities/results.ts",
-                "orchestrator/src/cli/run-engine.ts",
                 "orchestrator/src/providers/deterministic/git.ts",
+                "orchestrator/src/v3/closed-loop/repair.ts",
                 "orchestrator/src/providers/deterministic/filesystem.ts",
                 "docs/internal/historical/evals/docs-evals/experiments/V22-BENCH/tasks-held-out-frozen.json",
                 "docs/internal/historical/evals/docs-evals/results/EVIDENCE-QUALITY.yaml",
@@ -465,16 +463,15 @@
             },
             {
               "repetition": 2,
-              "input_tokens": 22027,
-              "retrieval_input_tokens": 21409,
-              "latency_ms": 1147.143004,
+              "input_tokens": 21784,
+              "retrieval_input_tokens": 21166,
+              "latency_ms": 1778.4638140000006,
               "reread_count": 0,
               "paths_read": [
-                "orchestrator/src/providers/deterministic/shell.ts",
-                "orchestrator/src/registry/registry-builder.ts",
+                "orchestrator/src/providers/deterministic/system.ts",
                 "orchestrator/src/capabilities/results.ts",
-                "orchestrator/src/cli/run-engine.ts",
                 "orchestrator/src/providers/deterministic/git.ts",
+                "orchestrator/src/v3/closed-loop/repair.ts",
                 "orchestrator/src/providers/deterministic/filesystem.ts",
                 "docs/internal/historical/evals/docs-evals/experiments/V22-BENCH/tasks-held-out-frozen.json",
                 "docs/internal/historical/evals/docs-evals/results/EVIDENCE-QUALITY.yaml",
@@ -499,16 +496,15 @@
             },
             {
               "repetition": 3,
-              "input_tokens": 22027,
-              "retrieval_input_tokens": 21409,
-              "latency_ms": 1132.9191850000007,
+              "input_tokens": 21784,
+              "retrieval_input_tokens": 21166,
+              "latency_ms": 1837.8403990000006,
               "reread_count": 0,
               "paths_read": [
-                "orchestrator/src/providers/deterministic/shell.ts",
-                "orchestrator/src/registry/registry-builder.ts",
+                "orchestrator/src/providers/deterministic/system.ts",
                 "orchestrator/src/capabilities/results.ts",
-                "orchestrator/src/cli/run-engine.ts",
                 "orchestrator/src/providers/deterministic/git.ts",
+                "orchestrator/src/v3/closed-loop/repair.ts",
                 "orchestrator/src/providers/deterministic/filesystem.ts",
                 "docs/internal/historical/evals/docs-evals/experiments/V22-BENCH/tasks-held-out-frozen.json",
                 "docs/internal/historical/evals/docs-evals/results/EVIDENCE-QUALITY.yaml",
@@ -569,7 +565,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 297.0168213333327,
+          "latency_ms": 330.654254666666,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -592,7 +588,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 0.9627297323657001,
+              "value": 2.7801216575277374,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -607,7 +603,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 0,
@@ -665,7 +661,7 @@
               "repetition": 1,
               "input_tokens": 96090,
               "retrieval_input_tokens": 96090,
-              "latency_ms": 297.43253000000004,
+              "latency_ms": 328.3249390000001,
               "reread_count": 0,
               "paths_read": [
                 "CHANGELOG.md",
@@ -729,7 +725,7 @@
               "repetition": 2,
               "input_tokens": 96090,
               "retrieval_input_tokens": 96090,
-              "latency_ms": 297.70184899999913,
+              "latency_ms": 329.9058539999987,
               "reread_count": 0,
               "paths_read": [
                 "CHANGELOG.md",
@@ -793,7 +789,7 @@
               "repetition": 3,
               "input_tokens": 96090,
               "retrieval_input_tokens": 96090,
-              "latency_ms": 295.91608499999893,
+              "latency_ms": 333.73197099999925,
               "reread_count": 0,
               "paths_read": [
                 "CHANGELOG.md",
@@ -870,7 +866,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 1216.8595710000006,
+          "latency_ms": 1876.2937696666675,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -893,7 +889,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 3.1534483237980293,
+              "value": 5.456737432542492,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -908,7 +904,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 1,
@@ -935,7 +931,7 @@
               "repetition": 1,
               "input_tokens": 21797,
               "retrieval_input_tokens": 21137,
-              "latency_ms": 1220.5002180000001,
+              "latency_ms": 1881.858349,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/tests/unit/engineering-loop.test.ts",
@@ -967,7 +963,7 @@
               "repetition": 2,
               "input_tokens": 21797,
               "retrieval_input_tokens": 21137,
-              "latency_ms": 1215.0984370000006,
+              "latency_ms": 1876.0712800000001,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/tests/unit/engineering-loop.test.ts",
@@ -999,7 +995,7 @@
               "repetition": 3,
               "input_tokens": 21797,
               "retrieval_input_tokens": 21137,
-              "latency_ms": 1214.980058000001,
+              "latency_ms": 1870.951680000002,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/tests/unit/engineering-loop.test.ts",
@@ -1044,7 +1040,7 @@
       "quality_b0": 1,
       "quality_v22": 1,
       "quality_v22_gte_b0": true,
-      "raw_input_delta": -19374,
+      "raw_input_delta": -19431,
       "savings_counted": true,
       "deterministic_context_savings_status": "PASS",
       "deterministic_context_evidence_class": "MEASURED_DETERMINISTIC_CONTEXT",
@@ -1065,7 +1061,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 276.5061280000009,
+          "latency_ms": 311.13752266666535,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -1088,7 +1084,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 3.940351881555315,
+              "value": 10.17425166015204,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -1103,7 +1099,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 1,
@@ -1127,7 +1123,7 @@
               "repetition": 1,
               "input_tokens": 41471,
               "retrieval_input_tokens": 41471,
-              "latency_ms": 272.5288959999998,
+              "latency_ms": 306.17191000000093,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -1160,7 +1156,7 @@
               "repetition": 2,
               "input_tokens": 41471,
               "retrieval_input_tokens": 41471,
-              "latency_ms": 276.58095400000093,
+              "latency_ms": 304.3995689999974,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -1193,7 +1189,7 @@
               "repetition": 3,
               "input_tokens": 41471,
               "retrieval_input_tokens": 41471,
-              "latency_ms": 280.40853400000196,
+              "latency_ms": 322.84108899999774,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -1228,9 +1224,9 @@
           "arm": "V2.2",
           "role": "V2.2",
           "evidence_class": "PROJECT_WIKI_PICKUP_BUDGET",
-          "input_tokens": 22097,
+          "input_tokens": 22040,
           "input_tokens_status": "PASS",
-          "retrieval_input_tokens": 21466,
+          "retrieval_input_tokens": 21409,
           "output_tokens": "NOT_MEASURED",
           "output_tokens_status": "NOT_MEASURED",
           "cache_read_tokens": "NOT_MEASURED",
@@ -1239,7 +1235,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 1205.143715333333,
+          "latency_ms": 1870.9335559999988,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -1262,7 +1258,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 11.493963419564158,
+              "value": 17.053065112396773,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -1277,7 +1273,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 1,
@@ -1285,11 +1281,10 @@
           "verifier_pass": true,
           "paths_read": [
             "orchestrator/src/cli/tui/HomeResume.tsx",
-            "orchestrator/src/context/budget.ts",
-            "orchestrator/src/v3/context/savings.ts",
             "orchestrator/src/context/compaction-contract.ts",
             "orchestrator/src/context/gate-bundle.ts",
             "orchestrator/tests/unit/context-compaction.test.ts",
+            "orchestrator/third_party/agency-agents/specialized/resume-tailor.md",
             "orchestrator/tests/unit/context-ownership.test.ts",
             "docs/architecture/decision-review/adr-drafts/ADR-DR-0005-context-ownership-before-compaction.md",
             "orchestrator/src/context/pda-spawn.ts",
@@ -1309,17 +1304,16 @@
           "runs": [
             {
               "repetition": 1,
-              "input_tokens": 22097,
-              "retrieval_input_tokens": 21466,
-              "latency_ms": 1194.5489429999998,
+              "input_tokens": 22040,
+              "retrieval_input_tokens": 21409,
+              "latency_ms": 1888.2316150000006,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/src/cli/tui/HomeResume.tsx",
-                "orchestrator/src/context/budget.ts",
-                "orchestrator/src/v3/context/savings.ts",
                 "orchestrator/src/context/compaction-contract.ts",
                 "orchestrator/src/context/gate-bundle.ts",
                 "orchestrator/tests/unit/context-compaction.test.ts",
+                "orchestrator/third_party/agency-agents/specialized/resume-tailor.md",
                 "orchestrator/tests/unit/context-ownership.test.ts",
                 "docs/architecture/decision-review/adr-drafts/ADR-DR-0005-context-ownership-before-compaction.md",
                 "orchestrator/src/context/pda-spawn.ts",
@@ -1352,17 +1346,16 @@
             },
             {
               "repetition": 2,
-              "input_tokens": 22097,
-              "retrieval_input_tokens": 21466,
-              "latency_ms": 1217.3638389999996,
+              "input_tokens": 22040,
+              "retrieval_input_tokens": 21409,
+              "latency_ms": 1854.1365269999988,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/src/cli/tui/HomeResume.tsx",
-                "orchestrator/src/context/budget.ts",
-                "orchestrator/src/v3/context/savings.ts",
                 "orchestrator/src/context/compaction-contract.ts",
                 "orchestrator/src/context/gate-bundle.ts",
                 "orchestrator/tests/unit/context-compaction.test.ts",
+                "orchestrator/third_party/agency-agents/specialized/resume-tailor.md",
                 "orchestrator/tests/unit/context-ownership.test.ts",
                 "docs/architecture/decision-review/adr-drafts/ADR-DR-0005-context-ownership-before-compaction.md",
                 "orchestrator/src/context/pda-spawn.ts",
@@ -1395,17 +1388,16 @@
             },
             {
               "repetition": 3,
-              "input_tokens": 22097,
-              "retrieval_input_tokens": 21466,
-              "latency_ms": 1203.5183639999996,
+              "input_tokens": 22040,
+              "retrieval_input_tokens": 21409,
+              "latency_ms": 1870.4325259999969,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/src/cli/tui/HomeResume.tsx",
-                "orchestrator/src/context/budget.ts",
-                "orchestrator/src/v3/context/savings.ts",
                 "orchestrator/src/context/compaction-contract.ts",
                 "orchestrator/src/context/gate-bundle.ts",
                 "orchestrator/tests/unit/context-compaction.test.ts",
+                "orchestrator/third_party/agency-agents/specialized/resume-tailor.md",
                 "orchestrator/tests/unit/context-ownership.test.ts",
                 "docs/architecture/decision-review/adr-drafts/ADR-DR-0005-context-ownership-before-compaction.md",
                 "orchestrator/src/context/pda-spawn.ts",
@@ -1474,7 +1466,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 291.7993600000009,
+          "latency_ms": 334.7238453333339,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -1497,7 +1489,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 6.21416896763851,
+              "value": 6.762576431563576,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -1512,7 +1504,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 0,
@@ -1557,7 +1549,7 @@
               "repetition": 1,
               "input_tokens": 89704,
               "retrieval_input_tokens": 89704,
-              "latency_ms": 285.27106000000276,
+              "latency_ms": 334.10987100000057,
               "reread_count": 0,
               "paths_read": [
                 "agent-setup/cursor/commands/evolve.md",
@@ -1613,7 +1605,7 @@
               "repetition": 2,
               "input_tokens": 89704,
               "retrieval_input_tokens": 89704,
-              "latency_ms": 292.48438800000076,
+              "latency_ms": 341.7724730000009,
               "reread_count": 0,
               "paths_read": [
                 "agent-setup/cursor/commands/evolve.md",
@@ -1669,7 +1661,7 @@
               "repetition": 3,
               "input_tokens": 89704,
               "retrieval_input_tokens": 89704,
-              "latency_ms": 297.64263199999914,
+              "latency_ms": 328.2891920000002,
               "reread_count": 0,
               "paths_read": [
                 "agent-setup/cursor/commands/evolve.md",
@@ -1738,7 +1730,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 1125.4002940000016,
+          "latency_ms": 1775.0661129999996,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -1761,7 +1753,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 8.305530892980398,
+              "value": 9.518692191072777,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -1776,7 +1768,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 1,
@@ -1809,7 +1801,7 @@
               "repetition": 1,
               "input_tokens": 22033,
               "retrieval_input_tokens": 21391,
-              "latency_ms": 1117.498139000003,
+              "latency_ms": 1766.9417539999995,
               "reread_count": 0,
               "paths_read": [
                 "docs/v3/evidence/audit-mso-20261122T012324Z/gates/AUD-STUB-01.md",
@@ -1851,7 +1843,7 @@
               "repetition": 2,
               "input_tokens": 22033,
               "retrieval_input_tokens": 21391,
-              "latency_ms": 1124.645120000001,
+              "latency_ms": 1772.7172400000018,
               "reread_count": 0,
               "paths_read": [
                 "docs/v3/evidence/audit-mso-20261122T012324Z/gates/AUD-STUB-01.md",
@@ -1893,7 +1885,7 @@
               "repetition": 3,
               "input_tokens": 22033,
               "retrieval_input_tokens": 21391,
-              "latency_ms": 1134.0576230000006,
+              "latency_ms": 1785.5393449999974,
               "reread_count": 0,
               "paths_read": [
                 "docs/v3/evidence/audit-mso-20261122T012324Z/gates/AUD-STUB-01.md",
@@ -1969,7 +1961,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 281.73843766666687,
+          "latency_ms": 312.85172866666835,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -1992,7 +1984,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 3.5984452314839817,
+              "value": 1.5279908443328032,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -2007,7 +1999,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 0.6666666666666666,
@@ -2065,7 +2057,7 @@
               "repetition": 1,
               "input_tokens": 48021,
               "retrieval_input_tokens": 48021,
-              "latency_ms": 282.3308509999988,
+              "latency_ms": 311.81065800000215,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -2137,7 +2129,7 @@
               "repetition": 2,
               "input_tokens": 48021,
               "retrieval_input_tokens": 48021,
-              "latency_ms": 277.88054700000066,
+              "latency_ms": 314.605911000006,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -2209,7 +2201,7 @@
               "repetition": 3,
               "input_tokens": 48021,
               "retrieval_input_tokens": 48021,
-              "latency_ms": 285.00391500000114,
+              "latency_ms": 312.1386169999969,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -2294,7 +2286,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 1236.223235666667,
+          "latency_ms": 1904.2819886666646,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -2317,7 +2309,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 3.6593322233747285,
+              "value": 17.099186424120575,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -2332,7 +2324,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 1,
@@ -2372,7 +2364,7 @@
               "repetition": 1,
               "input_tokens": 22076,
               "retrieval_input_tokens": 21405,
-              "latency_ms": 1240.2513299999991,
+              "latency_ms": 1916.0263389999964,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/src/context/types.ts",
@@ -2427,7 +2419,7 @@
               "repetition": 2,
               "input_tokens": 22076,
               "retrieval_input_tokens": 21405,
-              "latency_ms": 1235.3144280000015,
+              "latency_ms": 1884.6644559999986,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/src/context/types.ts",
@@ -2482,7 +2474,7 @@
               "repetition": 3,
               "input_tokens": 22076,
               "retrieval_input_tokens": 21405,
-              "latency_ms": 1233.1039490000003,
+              "latency_ms": 1912.1551709999985,
               "reread_count": 0,
               "paths_read": [
                 "orchestrator/src/context/types.ts",
@@ -2583,7 +2575,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 282.5335666666676,
+          "latency_ms": 315.8811053333314,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -2606,7 +2598,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 7.817688597584179,
+              "value": 4.257777873462203,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -2621,7 +2613,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 0.6666666666666666,
@@ -2679,7 +2671,7 @@
               "repetition": 1,
               "input_tokens": 52406,
               "retrieval_input_tokens": 52406,
-              "latency_ms": 291.54031699999905,
+              "latency_ms": 311.36949400000594,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -2751,7 +2743,7 @@
               "repetition": 2,
               "input_tokens": 52406,
               "retrieval_input_tokens": 52406,
-              "latency_ms": 278.5546830000021,
+              "latency_ms": 319.8288609999945,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -2823,7 +2815,7 @@
               "repetition": 3,
               "input_tokens": 52406,
               "retrieval_input_tokens": 52406,
-              "latency_ms": 277.5057000000015,
+              "latency_ms": 316.4449609999938,
               "reread_count": 0,
               "paths_read": [
                 "docs/adr/0013-context-ownership-working-context.md",
@@ -2908,7 +2900,7 @@
           "cache_write_tokens_status": "NOT_MEASURED",
           "cost": "NOT_MEASURED",
           "cost_status": "NOT_MEASURED",
-          "latency_ms": 1021.6554179999972,
+          "latency_ms": 1619.6865810000018,
           "latency_ms_status": "LIMITED",
           "latency_kind": "retrieval",
           "model_latency_ms": "NOT_MEASURED",
@@ -2931,7 +2923,7 @@
             "cost": "NOT_MEASURED",
             "latency_ms": {
               "statistic": "sample_stddev",
-              "value": 4.096538699678658,
+              "value": 33.964885206309404,
               "n": 3,
               "expectation": "retrieval_io_jitter",
               "status": "PASS"
@@ -2946,7 +2938,7 @@
             "model": "NOT_MEASURED"
           },
           "model_id": "deterministic-provider",
-          "tree_sha": "53ad05911118408d48f334bf991fb299e7c2d5b2",
+          "tree_sha": "258be7902f4b9458e4179b7037dea13cd832b0bc",
           "limitation": "input_tokens é o pacote montado no corpus oficial. B0 lê os hits de rg até 45 paths. V2.2 é o pickup/handoff real com retrieval e budget canónico de 22000 tokens. O caminho absoluto do diretório de jobs e a raiz do orchestrator no prompt são normalizados para jobs/v22-p0-baseline/<tarefa>/V2.2 e orchestrator. Tokenizer obrigatório: tiktoken:cl100k_base. output_tokens, cache e cost são NOT_MEASURED. Híbrido Ollama é NOT_MEASURED. Latência medida é a de retrieval, não de modelo. Dispersão 0 de input_tokens é a esperada nesta corrida determinística. Economia de input só conta quando a qualidade V2.2 >= B0 (GOALS-OFFICIAL seção 5.3). Compactação é UNAVAILABLE. tree_sha é o HEAD no momento da corrida.",
           "tokenizer": "tiktoken:cl100k_base",
           "quality": 1,
@@ -2969,7 +2961,7 @@
               "repetition": 1,
               "input_tokens": 22120,
               "retrieval_input_tokens": 21399,
-              "latency_ms": 1026.1745620000002,
+              "latency_ms": 1658.3567919999987,
               "reread_count": 0,
               "paths_read": [
                 "Rules/Rules.md",
@@ -3005,7 +2997,7 @@
               "repetition": 2,
               "input_tokens": 22120,
               "retrieval_input_tokens": 21399,
-              "latency_ms": 1018.1856259999986,
+              "latency_ms": 1594.6880390000006,
               "reread_count": 0,
               "paths_read": [
                 "Rules/Rules.md",
@@ -3041,7 +3033,7 @@
               "repetition": 3,
               "input_tokens": 22120,
               "retrieval_input_tokens": 21399,
-              "latency_ms": 1020.606065999993,
+              "latency_ms": 1606.014912000006,
               "reread_count": 0,
               "paths_read": [
                 "Rules/Rules.md",
