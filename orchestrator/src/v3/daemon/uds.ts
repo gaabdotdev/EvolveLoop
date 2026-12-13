@@ -11,7 +11,7 @@ import {
   type Server,
   type Socket,
 } from "node:net";
-import { chmodSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import {
@@ -90,6 +90,15 @@ export interface ActiveRun {
   owner_client_id: string | null;
 }
 
+export interface RuntimeExecutorResult {
+  status: "completed" | "failed";
+  summary: string;
+}
+
+interface PersistedRun extends ActiveRun {
+  status: "running" | "completed" | "interrupted" | "failed";
+}
+
 export interface EvolveDaemonOptions {
   sock_path: string;
   /** Called when a run is tracked (tests can observe). */
@@ -101,6 +110,11 @@ export interface EvolveDaemonOptions {
   auth_token?: string;
   /** Append-only execution history. Omitted: no event log and `subscribe` fails. */
   event_log?: ExecutionEventLog;
+  /**
+   * Starts the real executor for `run_start`. Omitted: the run is tracked and
+   * persisted, and the caller completes it. A dead process is not resumed.
+   */
+  executor?: (input: { run_id: string }) => Promise<RuntimeExecutorResult> | RuntimeExecutorResult;
 }
 
 export interface EvolveDaemon {
@@ -153,6 +167,7 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
   const sock_path = resolve(opts.sock_path);
   const authToken = opts.auth_token;
   const eventLog = opts.event_log;
+  const runsPath = join(dirname(sock_path), "runtime-runs.json");
   let server: Server | null = null;
   let runtimeStopped = false;
   const clients = new Map<string, Socket>();
@@ -175,10 +190,55 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
     }
   };
 
+  if (eventLog) {
+    eventLog.onAppend((event) => publishEvent(event));
+  }
+
   const record = (draft: ExecutionEventDraft) => {
     if (!eventLog) return;
-    const result = eventLog.append(draft);
-    if (result.status === "appended") publishEvent(result.event);
+    eventLog.append(draft);
+  };
+
+  const readPersisted = (): PersistedRun[] => {
+    if (!existsSync(runsPath)) return [];
+    try {
+      const parsed = JSON.parse(readFileSync(runsPath, "utf8")) as { runs?: PersistedRun[] };
+      return Array.isArray(parsed.runs) ? parsed.runs : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const writePersisted = (rows: PersistedRun[]) => {
+    mkdirSync(dirname(runsPath), { recursive: true });
+    writeFileSync(runsPath, JSON.stringify({ runs: rows }, null, 2), "utf8");
+  };
+
+  const persistActive = () => {
+    const previous = readPersisted().filter((row) => row.status !== "running");
+    const running: PersistedRun[] = [...runs.values()].map((run) => ({
+      ...run,
+      status: "running",
+    }));
+    writePersisted([...previous, ...running]);
+  };
+
+  const reconcileInterrupted = () => {
+    const rows = readPersisted();
+    let changed = false;
+    for (const row of rows) {
+      if (row.status !== "running") continue;
+      row.status = "interrupted";
+      changed = true;
+      record({
+        type: "runtime.recovered",
+        summary: `run ${row.run_id} interrupted; the process was not resumed`,
+        run_id: row.run_id,
+        severity: "warning",
+        metadata: { reconciled: "interrupted", started_at: row.started_at },
+      });
+    }
+    if (changed) writePersisted(rows);
   };
 
   const broadcast = (msg: DaemonMessage) => {
@@ -226,11 +286,16 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
         );
         break;
       case "run_start": {
+        if (runs.has(msg.run_id)) {
+          socket.write(encode({ type: "error", id: msg.id, message: "duplicate_execution" }));
+          break;
+        }
         runs.set(msg.run_id, {
           run_id: msg.run_id,
           started_at: new Date().toISOString(),
           owner_client_id: clientId,
         });
+        persistActive();
         notify();
         record({
           type: "run.started",
@@ -239,10 +304,40 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
           severity: "info",
         });
         socket.write(encode({ type: "run_started", id: msg.id, run_id: msg.run_id }));
+        if (opts.executor) {
+          const runId = msg.run_id;
+          void Promise.resolve()
+            .then(() => opts.executor!({ run_id: runId }))
+            .then((result) => {
+              if (!runs.has(runId)) return;
+              runs.delete(runId);
+              persistActive();
+              notify();
+              record({
+                type: result.status === "completed" ? "run.completed" : "run.failed",
+                summary: result.summary,
+                run_id: runId,
+                severity: result.status === "completed" ? "info" : "critical",
+              });
+            })
+            .catch((err: unknown) => {
+              if (!runs.has(runId)) return;
+              runs.delete(runId);
+              persistActive();
+              notify();
+              record({
+                type: "run.failed",
+                summary: err instanceof Error ? err.message : "executor failed",
+                run_id: runId,
+                severity: "critical",
+              });
+            });
+        }
         break;
       }
       case "run_complete":
         runs.delete(msg.run_id);
+        persistActive();
         notify();
         record({
           type: "run.completed",
@@ -361,6 +456,7 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
     sock_path,
     async start() {
       mkdirSync(dirname(sock_path), { recursive: true });
+      reconcileInterrupted();
       if (existsSync(sock_path)) {
         try {
           unlinkSync(sock_path);
@@ -404,6 +500,7 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
             severity: "info",
             metadata: { client_id: clientId },
           });
+          persistActive();
           notify();
         };
         socket.on("close", detach);
@@ -468,10 +565,12 @@ export function createEvolveDaemon(opts: EvolveDaemonOptions): EvolveDaemon {
         started_at: new Date().toISOString(),
         owner_client_id,
       });
+      persistActive();
       notify();
     },
     completeRun(run_id) {
       runs.delete(run_id);
+      persistActive();
       notify();
     },
   };

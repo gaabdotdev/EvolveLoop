@@ -78,7 +78,9 @@ export interface GlobalTokenLedgerEntry {
   output_tokens: number;
   cached_input_tokens: number;
   total_tokens: number;
-  cost_usd: number;
+  /** Null when the price or the usage is unknown. Never a stand-in zero. */
+  cost_usd: number | null;
+  cost_class: "reported" | "calculated" | "estimated" | "unknown";
   provenance: TokenProvenance;
   cache_hit: boolean;
   escalated: boolean;
@@ -184,7 +186,7 @@ export class GlobalTokenEconomyGateway {
   private readonly cache: MultiLayerCacheManager;
   private readonly executor: GatewayProviderExecutor;
   private readonly feedbackLoop: TokenEconomyFeedbackLoop;
-  private readonly ledger: GlobalTokenLedgerEntry[] = [];
+  private readonly ledger: GlobalTokenLedgerEntry[];
   private seq = 0;
 
   constructor(opts: {
@@ -195,6 +197,8 @@ export class GlobalTokenEconomyGateway {
     compiler?: ContextCompiler;
     cache?: MultiLayerCacheManager;
     feedback_loop?: TokenEconomyFeedbackLoop;
+    /** Shared across gateways of one run so worker and verifier land in one ledger. */
+    ledger?: GlobalTokenLedgerEntry[];
   }) {
     this.runId = opts.run_id;
     this.budgetPool = opts.budget_pool;
@@ -203,6 +207,8 @@ export class GlobalTokenEconomyGateway {
     this.compiler = opts.compiler ?? new ContextCompiler();
     this.cache = opts.cache ?? new MultiLayerCacheManager();
     this.feedbackLoop = opts.feedback_loop ?? new TokenEconomyFeedbackLoop();
+    this.ledger = opts.ledger ?? [];
+    this.seq = this.ledger.length;
   }
 
   getLedger(): GlobalTokenLedgerEntry[] {
@@ -261,6 +267,7 @@ export class GlobalTokenEconomyGateway {
           cached_input_tokens: compiled.estimated_tokens,
           total_tokens: 0,
           cost_usd: 0,
+          cost_class: "reported",
           provenance: "reported",
           cache_hit: true,
           escalated: false,
@@ -312,11 +319,11 @@ export class GlobalTokenEconomyGateway {
     }
 
     // 4. Enforce Hierarchical Budget & Verification Reserve
-    const estCost =
-      (compiled.estimated_tokens / 1000) *
-        route.selected.cost_per_1k_input_usd +
-      (outSpec.max_output_tokens / 1000) *
-        route.selected.cost_per_1k_output_usd;
+    const priceKnown = route.selected.price_known !== false;
+    const estCost = priceKnown
+      ? (compiled.estimated_tokens / 1000) * route.selected.cost_per_1k_input_usd +
+        (outSpec.max_output_tokens / 1000) * route.selected.cost_per_1k_output_usd
+      : Number.POSITIVE_INFINITY;
     const check = this.budgetPool.canSpend(
       req.scope_id,
       req.role,
@@ -359,16 +366,31 @@ export class GlobalTokenEconomyGateway {
     const totalTokens = inputTokens + outputTokens;
     const provenance: TokenProvenance =
       raw.usage?.provenance ?? (hasReported ? "reported" : "estimated");
-    const costUsd =
-      raw.usage?.cost_usd ??
+    const calculated =
       (inputTokens / 1000) * route.selected.cost_per_1k_input_usd +
-        (outputTokens / 1000) * route.selected.cost_per_1k_output_usd;
+      (outputTokens / 1000) * route.selected.cost_per_1k_output_usd;
+    const reportedCost = raw.usage?.cost_usd;
+    let costUsd: number | null;
+    let costClass: GlobalTokenLedgerEntry["cost_class"];
+    if (typeof reportedCost === "number" && Number.isFinite(reportedCost)) {
+      costUsd = reportedCost;
+      costClass = "reported";
+    } else if (!priceKnown) {
+      costUsd = null;
+      costClass = "unknown";
+    } else if (hasReported) {
+      costUsd = calculated;
+      costClass = "calculated";
+    } else {
+      costUsd = calculated;
+      costClass = "estimated";
+    }
 
     // 7. Record spend (single scope, zero double counting) & reconcile predictive model
     this.budgetPool.recordSpend({
       scope_id: req.scope_id,
       tokens: totalTokens,
-      cost_usd: costUsd,
+      ...(costUsd != null ? { cost_usd: costUsd } : {}),
     });
     this.budgetPool.reconcile({
       scope_id: req.scope_id,
@@ -399,7 +421,8 @@ export class GlobalTokenEconomyGateway {
       output_tokens: outputTokens,
       cached_input_tokens: raw.usage?.cached_input_tokens ?? 0,
       total_tokens: totalTokens,
-      cost_usd: Number(costUsd.toFixed(6)),
+      cost_usd: costUsd == null ? null : Number(costUsd.toFixed(6)),
+      cost_class: costClass,
       provenance,
       cache_hit: false,
       escalated: route.escalated,
@@ -434,6 +457,7 @@ export class GlobalTokenEconomyGateway {
     cache_hit_rate: number;
     total_tokens: number;
     total_cost_usd: number;
+    unknown_cost_entries: number;
     tokens_per_accepted_criterion: number;
     cost_per_accepted_criterion_usd: number;
     escalations_count: number;
@@ -443,7 +467,11 @@ export class GlobalTokenEconomyGateway {
     const totalCalls = this.ledger.length;
     const cacheHits = this.ledger.filter((e) => e.cache_hit).length;
     const totalTokens = this.ledger.reduce((s, e) => s + e.total_tokens, 0);
-    const totalCost = this.ledger.reduce((s, e) => s + e.cost_usd, 0);
+    const totalCost = this.ledger.reduce(
+      (s, e) => s + (e.cost_class === "unknown" || e.cost_usd == null ? 0 : e.cost_usd),
+      0,
+    );
+    const unknownCostEntries = this.ledger.filter((e) => e.cost_class === "unknown").length;
     const localCalls = this.ledger.filter(
       (e) => !e.cache_hit && e.location === "local",
     ).length;
@@ -458,7 +486,8 @@ export class GlobalTokenEconomyGateway {
       const b = byRole[e.role] ?? { calls: 0, tokens: 0, cost_usd: 0 };
       b.calls += 1;
       b.tokens += e.total_tokens;
-      b.cost_usd = Number((b.cost_usd + e.cost_usd).toFixed(6));
+      const known = e.cost_class === "unknown" || e.cost_usd == null ? 0 : e.cost_usd;
+      b.cost_usd = Number((b.cost_usd + known).toFixed(6));
       byRole[e.role] = b;
     }
 
@@ -469,6 +498,7 @@ export class GlobalTokenEconomyGateway {
         totalCalls > 0 ? Number((cacheHits / totalCalls).toFixed(4)) : 0,
       total_tokens: totalTokens,
       total_cost_usd: Number(totalCost.toFixed(6)),
+      unknown_cost_entries: unknownCostEntries,
       tokens_per_accepted_criterion: Math.round(totalTokens / denom),
       cost_per_accepted_criterion_usd: Number((totalCost / denom).toFixed(6)),
       escalations_count: this.ledger.filter((e) => e.escalated).length,

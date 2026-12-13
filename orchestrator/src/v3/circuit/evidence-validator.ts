@@ -74,6 +74,8 @@ export interface EvidenceValidatorResult {
     exit_code: number | null;
     status: ExecutionRunnerResult["status"];
     duration_ms: number;
+    stdout_excerpt?: string;
+    stderr_excerpt?: string;
   }>;
   evaluated_at: string;
   limitations: string[];
@@ -355,6 +357,8 @@ export async function runEvidenceValidator(
       exit_code: result.exit_code,
       status: result.status,
       duration_ms: result.duration_ms,
+      stdout_excerpt: (result.stdout ?? "").slice(0, 1500),
+      stderr_excerpt: (result.stderr ?? "").slice(0, 1500),
     });
     if (result.status !== "ok" || result.exit_code !== 0) {
       reasons.push(`command_failed:${cmd.id}:${result.code}`);

@@ -8,8 +8,17 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
+import { dirname, resolve } from "node:path";
 import { redactSecrets, sanitizeDeep } from "../../evidence/secret-redaction.js";
 
 export const EXECUTION_EVENT_SCHEMA_VERSION = 1 as const;
@@ -150,6 +159,53 @@ export interface ExecutionEventLogOptions {
 const DEFAULT_MAX_RETAINED = 2000;
 const DEFAULT_ID_WINDOW = 10_000;
 
+function waitMs(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** One writer at a time for a log file, including writers in other processes. */
+function withEventLock<T>(lockPath: string, fn: () => T): T {
+  mkdirSync(dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + 2000;
+  let fd: number | null = null;
+  while (Date.now() < deadline) {
+    try {
+      fd = openSync(lockPath, "wx");
+      break;
+    } catch {
+      try {
+        if (Date.now() - statSync(lockPath).mtimeMs > 5000) unlinkSync(lockPath);
+      } catch {
+        // The lock disappeared between the failed create and the stat.
+      }
+      waitMs(5);
+    }
+  }
+  if (fd == null) throw new Error("execution_event_lock_timeout");
+  try {
+    return fn();
+  } finally {
+    closeSync(fd);
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      // Another waiter may already have replaced the lock file.
+    }
+  }
+}
+
+const sharedLogs = new Map<string, ExecutionEventLog>();
+
+/** One log object per resolved path in this process. The file lock covers other processes. */
+export function sharedExecutionEventLog(filePath: string): ExecutionEventLog {
+  const key = resolve(filePath);
+  const existing = sharedLogs.get(key);
+  if (existing) return existing;
+  const created = new ExecutionEventLog(key);
+  sharedLogs.set(key, created);
+  return created;
+}
+
 export class ExecutionEventLog {
   readonly path: string;
   private nextSequence = 1;
@@ -160,6 +216,7 @@ export class ExecutionEventLog {
   private readonly retained: ExecutionEvent[] = [];
   private readonly byId = new Map<string, ExecutionEvent>();
   private readonly idOrder: string[] = [];
+  private readonly listeners = new Set<(event: ExecutionEvent) => void>();
 
   constructor(filePath: string, options?: ExecutionEventLogOptions) {
     this.path = filePath;
@@ -171,6 +228,14 @@ export class ExecutionEventLog {
 
   lastSequence(): number {
     return this.nextSequence - 1;
+  }
+
+  /** Live subscribers. Snapshot polling remains a reconciliation fallback. */
+  onAppend(listener: (event: ExecutionEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   corruptCount(): number {
@@ -194,47 +259,56 @@ export class ExecutionEventLog {
     if (!summary) return { status: "rejected", reason: "empty_summary" };
 
     const eventId = draft.event_id?.trim() || randomUUID();
-    const existing = this.byId.get(eventId);
-    if (existing) return { status: "duplicate", event: existing };
-
     const severity = draft.severity ?? "info";
     const discardable = isDiscardableExecutionEvent(draft.type, severity);
-    if (discardable && this.retained.length >= this.maxRetained) {
-      this.dropped += 1;
-      return { status: "dropped", reason: "backpressure" };
-    }
 
-    const metadata = draft.metadata
-      ? (sanitizeDeep(draft.metadata) as Record<string, unknown>)
-      : undefined;
-    const event: ExecutionEvent = {
-      event_id: eventId,
-      schema_version: EXECUTION_EVENT_SCHEMA_VERSION,
-      sequence: this.nextSequence,
-      timestamp:
-        typeof draft.timestamp === "string" && draft.timestamp.trim()
-          ? draft.timestamp
-          : new Date().toISOString(),
-      monotonic_time_ms:
-        typeof draft.monotonic_time_ms === "number" && Number.isFinite(draft.monotonic_time_ms)
-          ? draft.monotonic_time_ms
-          : Math.round(performance.now()),
-      type: draft.type,
-      severity,
-      summary,
-    };
-    if (draft.run_id) event.run_id = draft.run_id;
-    if (draft.session_id) event.session_id = draft.session_id;
-    if (draft.task_id) event.task_id = draft.task_id;
-    if (draft.agent_id) event.agent_id = draft.agent_id;
-    if (draft.parent_agent_id !== undefined) event.parent_agent_id = draft.parent_agent_id;
-    if (draft.stage) event.stage = redactSecrets(draft.stage);
-    if (metadata && Object.keys(metadata).length > 0) event.metadata = metadata;
+    return withEventLock(`${this.path}.lock`, () => {
+      const duplicate = this.syncSequence(eventId);
+      if (duplicate) return { status: "duplicate" as const, event: duplicate };
+      if (discardable && this.retained.length >= this.maxRetained) {
+        this.dropped += 1;
+        return { status: "dropped" as const, reason: "backpressure" as const };
+      }
 
-    this.nextSequence += 1;
-    this.remember(event);
-    appendFileSync(this.path, `${JSON.stringify(event)}\n`, "utf8");
-    return { status: "appended", event };
+      const metadata = draft.metadata
+        ? (sanitizeDeep(draft.metadata) as Record<string, unknown>)
+        : undefined;
+      const event: ExecutionEvent = {
+        event_id: eventId,
+        schema_version: EXECUTION_EVENT_SCHEMA_VERSION,
+        sequence: this.nextSequence,
+        timestamp:
+          typeof draft.timestamp === "string" && draft.timestamp.trim()
+            ? draft.timestamp
+            : new Date().toISOString(),
+        monotonic_time_ms:
+          typeof draft.monotonic_time_ms === "number" && Number.isFinite(draft.monotonic_time_ms)
+            ? draft.monotonic_time_ms
+            : Math.round(performance.now()),
+        type: draft.type,
+        severity,
+        summary,
+      };
+      if (draft.run_id) event.run_id = draft.run_id;
+      if (draft.session_id) event.session_id = draft.session_id;
+      if (draft.task_id) event.task_id = draft.task_id;
+      if (draft.agent_id) event.agent_id = draft.agent_id;
+      if (draft.parent_agent_id !== undefined) event.parent_agent_id = draft.parent_agent_id;
+      if (draft.stage) event.stage = redactSecrets(draft.stage);
+      if (metadata && Object.keys(metadata).length > 0) event.metadata = metadata;
+
+      this.nextSequence += 1;
+      this.remember(event);
+      appendFileSync(this.path, `${JSON.stringify(event)}\n`, "utf8");
+      for (const listener of this.listeners) {
+        try {
+          listener(event);
+        } catch {
+          // A subscriber cannot roll back a persisted event.
+        }
+      }
+      return { status: "appended" as const, event };
+    });
   }
 
   /**
@@ -254,6 +328,26 @@ export class ExecutionEventLog {
     }
     out.sort((a, b) => a.sequence - b.sequence);
     return out;
+  }
+
+  /** Disk is the sequence source of truth. Returns a stored duplicate of `eventId` when present. */
+  private syncSequence(eventId: string): ExecutionEvent | null {
+    if (!existsSync(this.path)) {
+      this.nextSequence = 1;
+      return null;
+    }
+    const text = readFileSync(this.path, "utf8");
+    let max = 0;
+    let duplicate: ExecutionEvent | null = null;
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      const parsed = parseStoredEvent(line);
+      if (!parsed) continue;
+      if (parsed.sequence > max) max = parsed.sequence;
+      if (parsed.event_id === eventId) duplicate = parsed;
+    }
+    this.nextSequence = max + 1;
+    return duplicate;
   }
 
   private load(): void {

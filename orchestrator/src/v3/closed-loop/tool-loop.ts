@@ -13,6 +13,7 @@ import {
   GlobalTokenEconomyGateway,
   HierarchicalBudgetPool,
   HybridModelRouter,
+  type GlobalTokenLedgerEntry,
   type ModelCandidate,
   type V62AgentRole,
 } from "../token-economy/v62/index.js";
@@ -77,6 +78,14 @@ export async function runNativeToolLoop(opts: {
   role?: V62AgentRole;
   session_id?: string;
   run_id?: string;
+  /** Shared run budget. Omitted: a local pool with the 15% verification reserve. */
+  budget_pool?: HierarchicalBudgetPool;
+  /** Shared ledger for this run. Omitted: the gateway keeps a private ledger. */
+  ledger?: GlobalTokenLedgerEntry[];
+  model?: ModelCandidate;
+  local_first?: boolean;
+  bypass_cache?: boolean;
+  scope_id?: string;
 }): Promise<ToolLoopResult> {
   const maxIterations = opts.max_iterations ?? 4;
   const role = opts.role ?? "worker";
@@ -96,24 +105,43 @@ export async function runNativeToolLoop(opts: {
   let messages = opts.request.messages ? [...opts.request.messages] : undefined;
   let prompt = opts.request.prompt;
 
+  const localProvider = opts.provider_id === "ollama" || opts.model?.location === "local";
+  const priceKnown = opts.model?.price_known ?? localProvider;
   const model: ModelCandidate = {
-    model_id: opts.model_id || "configured",
-    provider_id: opts.provider_id,
-    location: "cloud",
-    version: "runtime",
-    cost_per_1k_input_usd: 0,
-    cost_per_1k_output_usd: 0,
-    max_context_tokens: 200_000,
-    supported_roles: [role, "worker", "recovery", "verifier"],
-    available: true,
+    model_id: opts.model?.model_id || opts.model_id || "configured",
+    provider_id: opts.model?.provider_id || opts.provider_id,
+    location: opts.model?.location ?? (localProvider ? "local" : "cloud"),
+    version: opts.model?.version ?? "runtime",
+    cost_per_1k_input_usd: opts.model?.cost_per_1k_input_usd ?? 0,
+    cost_per_1k_output_usd: opts.model?.cost_per_1k_output_usd ?? 0,
+    max_context_tokens: opts.model?.max_context_tokens ?? 200_000,
+    supported_roles: opts.model?.supported_roles ?? [role, "worker", "recovery", "verifier"],
+    available: opts.model?.available ?? true,
+    price_known: priceKnown,
   };
-  const pool = new HierarchicalBudgetPool(opts.request.work_id || "run", {
-    max_tokens: 200_000,
-    verification_reserve_ratio: 0.15,
-  });
+  const pool =
+    opts.budget_pool ??
+    new HierarchicalBudgetPool(opts.request.work_id || "run", {
+      max_tokens: 200_000,
+      verification_reserve_ratio: 0.15,
+    });
+  let scopeId = opts.scope_id ?? pool.getRunScopeId();
+  if (!opts.scope_id && role !== "orchestrator") {
+    const childId = `${pool.getRunScopeId()}:${role}:${opts.session_id ?? "session"}`;
+    if (!pool.hasScope(childId)) {
+      pool.allocateChild({
+        scope_id: childId,
+        parent_scope_id: pool.getRunScopeId(),
+        role,
+        requested_limits: { max_tokens: model.max_context_tokens },
+      });
+    }
+    scopeId = childId;
+  }
   const gateway = new GlobalTokenEconomyGateway({
     run_id: opts.request.work_id || "run",
     budget_pool: pool,
+    ledger: opts.ledger,
     router: new HybridModelRouter([model]),
     executor: async () => {
       const request: BackendExecutionRequest = {
@@ -152,12 +180,12 @@ export async function runNativeToolLoop(opts: {
 
   for (let iteration = 1; iteration <= maxIterations; iteration += 1) {
     const invoked = await gateway.invoke({
-      scope_id: pool.getRunScopeId(),
+      scope_id: scopeId,
       role,
-      category: role === "recovery" ? "debugging" : "simple_edit",
+      category: role === "recovery" ? "debugging" : role === "verifier" ? "verification" : "simple_edit",
       requested_level: "L2",
-      local_first: false,
-      bypass_cache: true,
+      local_first: opts.local_first ?? model.location === "local",
+      bypass_cache: opts.bypass_cache ?? opts.tools.length > 0,
       items: [
         {
           id: `turn-${iteration}`,

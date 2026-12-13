@@ -502,6 +502,7 @@ export async function runEvolveShell(opts: EvolveShellOptions = {}): Promise<Evo
         const kick = await startAuthorizedExecution({
           workspace,
           write,
+          enable_ai_verifier: true,
           requestConsent:
             canAskConsent && rl
               ? async () => {
@@ -640,6 +641,7 @@ export async function runEvolveShell(opts: EvolveShellOptions = {}): Promise<Evo
                 const kick = await startAuthorizedExecution({
                   workspace,
                   write,
+                  enable_ai_verifier: true,
                   requestConsent: async () => {
                     write(
                       "Isto autoriza spawn real do cursor-agent/agy neste host (só para EvolveLoop).",
@@ -671,6 +673,7 @@ export async function runEvolveShell(opts: EvolveShellOptions = {}): Promise<Evo
             const kick = await startAuthorizedExecution({
               workspace,
               write,
+              enable_ai_verifier: true,
               requestConsent: async () => {
                 write(
                   "Isto autoriza spawn real do cursor-agent/agy neste host (só para EvolveLoop).",

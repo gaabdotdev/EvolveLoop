@@ -680,6 +680,7 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
       const kick = await startAuthorizedExecution({
         workspace,
         write: writeLive,
+        enable_ai_verifier: true,
       });
       writeLive(kick.message_pt);
       setFooterTick((n) => n + 1);

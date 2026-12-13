@@ -160,6 +160,12 @@ describe("V6.4 closed loop", () => {
       reasons: ["command_failed:test:EXIT"],
     });
     expect(testFailure.class).toBe("test");
+    const asserted = classifyFailure({
+      validator_status: "NOT_PASS",
+      validator_code: "COMMANDS_FAILED",
+      reasons: ["command_failed:test:EXIT_NONZERO", "mandatory_missing_evidence:c-accept"],
+    });
+    expect(asserted.class).toBe("test");
     expect(testFailure.recoverable).toBe(true);
     expect(testFailure.confirmed_cause).toBeNull();
   });

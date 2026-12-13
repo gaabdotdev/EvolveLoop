@@ -57,6 +57,7 @@ export function classifyFailure(input: {
   else if (blob.includes("sensitive_diff") || blob.includes("invalid_diff") || blob.includes("test_adulteration"))
     failureClass = "invalid_diff";
   else if (blob.includes("independent_review")) failureClass = "verifier";
+  else if (blob.includes("command_failed") || blob.includes("exit_nonzero")) failureClass = "test";
   else if (blob.includes("missing")) failureClass = "missing_artifact";
   else if (blob.includes("typecheck") || blob.includes("tsc")) failureClass = "typecheck";
   else if (blob.includes("lint")) failureClass = "lint";

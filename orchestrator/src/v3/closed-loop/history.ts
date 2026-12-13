@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ExecutionEventLog, type ExecutionEventDraft } from "../command-center/execution-events.js";
+import {
+  sharedExecutionEventLog,
+  type ExecutionEventDraft,
+} from "../command-center/execution-events.js";
 
 export interface RepairHistoryEntry {
   attempt: number;
@@ -52,6 +55,6 @@ export function writeImmutablePrompt(
 }
 
 export function appendLoopEvent(workspace: string, draft: ExecutionEventDraft): void {
-  const log = new ExecutionEventLog(join(workspace, ".evolveloop", "execution-events.jsonl"));
+  const log = sharedExecutionEventLog(join(workspace, ".evolveloop", "execution-events.jsonl"));
   log.append(draft);
 }

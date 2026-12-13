@@ -22,7 +22,7 @@ import { evolveloopSecretsPath } from "./provider-readiness.js";
 
 export const USER_CONFIG_SCHEMA_VERSION = 2 as const;
 
-export type KnownBackendId = "cursor" | "antigravity" | "openrouter";
+export type KnownBackendId = "cursor" | "antigravity" | "openrouter" | "ollama";
 export type OrchestratorBackendId = KnownBackendId | (string & {});
 export type BackendExecutionKind = "cli_harness" | "api_runtime";
 

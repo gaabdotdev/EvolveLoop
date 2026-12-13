@@ -17,6 +17,11 @@ export interface ModelCandidate {
   max_context_tokens: number;
   supported_roles: V62AgentRole[];
   available: boolean;
+  /**
+   * False when the price table is missing. A zero rate is a known free price,
+   * not a stand-in for an unknown cloud price.
+   */
+  price_known?: boolean;
 }
 
 export interface ModelPerformanceStats {

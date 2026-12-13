@@ -54,6 +54,23 @@ export async function settleAuthorizedDelivery(opts: {
   validator_runner?: EvidenceValidatorOptions["runner"];
   skip_diff_gate?: boolean;
   independent_review_gate?: EvidenceValidatorOptions["independent_review_gate"];
+  /**
+   * When set, a PASS from another session is required after deterministic validation.
+   * The callback must not be the worker session. Absence keeps the recorded-review gate.
+   */
+  ai_verifier?: (input: {
+    objective: string;
+    criteria: string[];
+    diff_excerpt: string;
+    test_results: string;
+    worker_session_id: string;
+  }) => Promise<{
+    verdict: "PASS" | "FAIL" | "INCONCLUSIVE";
+    session_id: string;
+    findings: string[];
+    model_id?: string;
+    limitation?: string;
+  }>;
   run_validator?: typeof runEvidenceValidator;
   execute_repair: (prompt: string) => Promise<BackendExecutionResult>;
   record_ledger: (result: BackendExecutionResult) => { entry_id: string };
@@ -120,7 +137,7 @@ export async function settleAuthorizedDelivery(opts: {
   };
 
   while (true) {
-    if (exec && exec.status !== "ok") {
+    if (exec && exec.status !== "ok" && exec.code !== "TOOL_LOOP_LIMIT") {
       const failure = classifyFailure({
         backend_status: exec.status,
         backend_code: exec.code,
@@ -171,7 +188,57 @@ export async function settleAuthorizedDelivery(opts: {
         );
       }
       if (validator.status === "TRUE_FULL_PASS") {
-        if (opts.contract.require_independent_review === true) {
+        if (opts.ai_verifier) {
+          const evidence = collectWorkspaceRepairEvidence(opts.workspace, `${opts.session_id}-verify`);
+          let verdict: Awaited<ReturnType<NonNullable<typeof opts.ai_verifier>>>;
+          try {
+            verdict = await opts.ai_verifier({
+              objective: opts.contract.objective,
+              criteria: opts.contract.criteria.map((item) => item.description ?? item.id),
+              diff_excerpt: evidence.diff_excerpt,
+              test_results: validator.command_results
+                .map((result) => `${result.id} exit=${result.exit_code ?? "null"} ${result.status}`)
+                .join("; "),
+              worker_session_id: opts.session_id,
+            });
+          } catch (err) {
+            return block(
+              classifyFailure({
+                validator_status: "NOT_PASS",
+                validator_code: "VERIFIER_UNAVAILABLE",
+                reasons: [err instanceof Error ? err.message : String(err)],
+              }),
+              "O verificador automático não concluiu.",
+            );
+          }
+          note({
+            type: verdict.verdict === "PASS" ? "verification.completed" : "verification.failed",
+            summary: `AI verifier ${verdict.verdict}`,
+            severity: verdict.verdict === "PASS" ? "info" : "warning",
+            metadata: {
+              provenance: "native_event",
+              verdict: verdict.verdict,
+              model_id: verdict.model_id ?? null,
+              verifier_session_id: verdict.session_id,
+              limitation: verdict.limitation ?? null,
+              findings: verdict.findings.slice(0, 8),
+            },
+          });
+          if (verdict.session_id === opts.session_id || verdict.verdict !== "PASS") {
+            return block(
+              classifyFailure({
+                validator_status: "NOT_PASS",
+                validator_code: "AI_VERIFIER_NOT_PASS",
+                reasons: [
+                  `verdict=${verdict.verdict}`,
+                  verdict.session_id === opts.session_id ? "verifier_session_matches_worker" : "verifier_not_pass",
+                  ...verdict.findings.slice(0, 4),
+                ],
+              }),
+              `O verificador devolveu ${verdict.verdict}. O Core não aceitou a entrega.`,
+            );
+          }
+        } else if (opts.contract.require_independent_review === true) {
           opts.independent_review_gate?.bindContract(opts.contract);
           const review = opts.independent_review_gate?.evaluateForPass("TRUE_FULL_PASS", {
             work_id: opts.contract.work_id,
@@ -251,7 +318,14 @@ export async function settleAuthorizedDelivery(opts: {
         ),
         validation_command: failed ? failed.argv.join(" ") : commands.map((c) => c.argv.join(" ")).join(" && "),
         exit_code: failed?.exit_code ?? null,
-        output_excerpt: [validator.reasons.join("\n"), failed?.id ?? ""].filter(Boolean).join("\n"),
+        output_excerpt: [
+          failed?.stdout_excerpt,
+          failed?.stderr_excerpt,
+          validator.reasons.join("\n"),
+          failed?.id ?? "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
         test_results: validator.command_results
           .map((row) => `${row.id} exit=${row.exit_code} ${row.status}`)
           .join("; "),

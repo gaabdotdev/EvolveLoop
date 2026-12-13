@@ -9,7 +9,7 @@
  */
 import "./silence-experimental-sqlite.js";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { resolveV3DataPaths } from "../v3/paths.js";
 import { GoalContractStore } from "../v3/goal-contract/store.js";
 import type { CriterionState, GoalContractCreateInput } from "../v3/goal-contract/types.js";
@@ -28,7 +28,9 @@ import {
   runEvolveShell,
   detectWorkspaceSession,
   runFirstRunSetup,
+  startAuthorizedExecution,
 } from "../v3/evolve-shell/index.js";
+import { sharedExecutionEventLog } from "../v3/command-center/index.js";
 import { runInkEvolveShell, shouldUseInkTui } from "./tui/index.js";
 import { hydrateHarnessConsentFromConfig } from "../v3/security/harness-consent.js";
 import { defaultStateDbPath, StateDb } from "../v3/state-db/store.js";
@@ -409,7 +411,28 @@ async function main() {
       const sock = args.sock ? resolve(args.sock) : defaultRuntimeSockPath(workspace);
 
       if (args.command === "start") {
-        const daemon = createEvolveDaemon({ sock_path: sock });
+        const daemon = createEvolveDaemon({
+          sock_path: sock,
+          event_log: sharedExecutionEventLog(join(workspace, ".evolveloop", "execution-events.jsonl")),
+          executor: async (input) => {
+            try {
+              const result = await startAuthorizedExecution({
+                workspace,
+                write: () => {},
+                enable_ai_verifier: true,
+              });
+              return {
+                status: result.delivery === "DELIVERY_ACCEPTED" ? "completed" : "failed",
+                summary: `run ${input.run_id}: ${result.message_pt}`,
+              };
+            } catch (err) {
+              return {
+                status: "failed",
+                summary: `run ${input.run_id}: ${err instanceof Error ? err.message : String(err)}`,
+              };
+            }
+          },
+        });
         await daemon.start();
         print({
           kind: "EvolveDaemonStarted",

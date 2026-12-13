@@ -77,8 +77,12 @@ describe("repair evidence", () => {
       constraints: ["stay in the workspace"],
     });
 
-    expect(evidence.workspace_hash_kind).toBe("git_head_and_diff");
+    expect(evidence.workspace_hash_kind).toBe("git_head_diff_and_untracked");
     expect(evidence.workspace_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(evidence.head).toMatch(/^[0-9a-f]{40}$/);
+    const snapshot = evidence.untracked_artifacts.find((artifact) => artifact.path === "notes.txt");
+    expect(snapshot?.snapshot_ref).toBeTruthy();
+    expect(readFileSync(snapshot!.snapshot_ref!, "utf-8")).toContain("UNTRACKED_BODY_SHOULD_STAY_OUT");
     expect(evidence.affected).toContain("src.ts:1");
     expect(evidence.untracked).toEqual(["notes.txt"]);
     expect(evidence.diff_ref).toBeTruthy();
@@ -91,6 +95,7 @@ describe("repair evidence", () => {
     expect(repair.text).toContain("npm test");
     expect(repair.text).toContain("unit exit=1 failed");
     expect(repair.text).toContain("src.ts:1");
+    expect(repair.text).toContain(snapshot!.snapshot_ref!);
     expect(repair.text).not.toContain("UNTRACKED_BODY_SHOULD_STAY_OUT");
     expect(repair.affected).toEqual(evidence.affected);
   });
@@ -103,5 +108,48 @@ describe("repair evidence", () => {
     expect(evidence.workspace_hash_kind).toBe("unavailable");
     expect(evidence.diff_ref).toBeNull();
     expect(evidence.affected).toEqual([]);
+  });
+
+  it("recovers a failing untracked module from the snapshot and the test passes", () => {
+    const root = mkdtempSync(join(tmpdir(), "el-repair-product-"));
+    dirs.push(root);
+    const hooks = join(root, "empty-hooks");
+    mkdirSync(hooks);
+    git(root, ["init"]);
+    writeFileSync(
+      join(root, "test.mjs"),
+      [
+        "import test from 'node:test';",
+        "import assert from 'node:assert/strict';",
+        "import { add } from './lib.mjs';",
+        "test('add', () => { assert.equal(add(2, 3), 5); });",
+        "",
+      ].join("\n"),
+    );
+    git(root, ["add", "test.mjs"]);
+    git(root, [
+      "-c",
+      "user.email=repair-test@example.com",
+      "-c",
+      "user.name=repair-test",
+      "-c",
+      `core.hooksPath=${hooks}`,
+      "commit",
+      "-m",
+      "test",
+    ]);
+    writeFileSync(join(root, "lib.mjs"), "export function add(a, b) {\n  return a - b;\n}\n");
+    const failed = spawnSync(process.execPath, ["--test", "test.mjs"], { cwd: root, encoding: "utf8" });
+    expect(failed.status).not.toBe(0);
+
+    const evidence = collectWorkspaceRepairEvidence(root, "product-1");
+    const artifact = evidence.untracked_artifacts.find((row) => row.path === "lib.mjs");
+    expect(artifact?.snapshot_ref).toBeTruthy();
+    const broken = readFileSync(artifact!.snapshot_ref!, "utf8");
+    expect(broken).toContain("a - b");
+    expect(evidence.workspace_hash_kind).toBe("git_head_diff_and_untracked");
+    writeFileSync(join(root, "lib.mjs"), broken.replace("a - b", "a + b"));
+    const passed = spawnSync(process.execPath, ["--test", "test.mjs"], { cwd: root, encoding: "utf8" });
+    expect(passed.status).toBe(0);
   });
 });

@@ -45,6 +45,11 @@ export {
 } from "./openrouter-backend.js";
 
 export {
+  OllamaOrchestratorBackend,
+  type OllamaBackendOptions,
+} from "./ollama-backend.js";
+
+export {
   OrchestratorBackendRegistry,
   BackendRegistryError,
   createDefaultBackendRegistry,

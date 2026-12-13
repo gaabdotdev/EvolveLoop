@@ -112,7 +112,7 @@ export class OllamaModelProvider implements ModelProvider {
       const res = await fetch(`${this.url()}/api/generate`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model, prompt: req.prompt, stream: false }),
+        body: JSON.stringify({ model, prompt: req.prompt, stream: false, think: false }),
         signal: ctrl.signal,
       }).finally(() => clearTimeout(t));
       if (!res.ok) {

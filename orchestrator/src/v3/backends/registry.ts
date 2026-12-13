@@ -32,6 +32,10 @@ import {
   OpenRouterOrchestratorBackend,
   type OpenRouterBackendOptions,
 } from "./openrouter-backend.js";
+import {
+  OllamaOrchestratorBackend,
+  type OllamaBackendOptions,
+} from "./ollama-backend.js";
 
 export class BackendRegistryError extends Error {
   constructor(
@@ -204,6 +208,7 @@ export interface DefaultRegistryOptions {
   cursor?: CursorBackendOptions;
   antigravity?: AntigravityBackendOptions;
   openrouter?: OpenRouterBackendOptions;
+  ollama?: OllamaBackendOptions;
 }
 
 /**
@@ -235,6 +240,12 @@ export function createDefaultBackendRegistry(
       secretsPath: opts.secretsPath,
       home: opts.home,
       ...opts.openrouter,
+    }),
+  );
+  registry.register(
+    new OllamaOrchestratorBackend({
+      env: opts.env,
+      ...opts.ollama,
     }),
   );
   return registry;

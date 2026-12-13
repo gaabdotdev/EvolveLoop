@@ -2,6 +2,7 @@ export {
   EXECUTION_EVENT_SCHEMA_VERSION,
   EXECUTION_EVENT_TYPES,
   ExecutionEventLog,
+  sharedExecutionEventLog,
   isDiscardableExecutionEvent,
   isExecutionEventType,
   type AppendExecutionEventResult,

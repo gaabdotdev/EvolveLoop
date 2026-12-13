@@ -6,8 +6,8 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import type { ClassifiedFailure } from "./classify.js";
 
 export interface RepairContext {
@@ -21,11 +21,11 @@ export interface RepairContext {
   diff_ref: string | null;
   diff_truncated: boolean;
   /**
-   * SHA-256 of HEAD, the stored diff bytes, and porcelain status.
-   * Null when this directory is not a git work tree. Never a stand-in count.
-   */
+ * SHA-256 of HEAD, the stored diff bytes, porcelain status, workspace path,
+ * and the bytes of untracked snapshots. Null outside a git work tree.
+ */
   workspace_hash: string | null;
-  workspace_hash_kind: "git_head_and_diff" | "unavailable";
+  workspace_hash_kind: "git_head_and_diff" | "git_head_diff_and_untracked" | "unavailable";
   validation_command: string;
   exit_code: number | null;
   output_excerpt: string;
@@ -38,17 +38,29 @@ export interface RepairContext {
   text: string;
 }
 
+export interface UntrackedRepairArtifact {
+  path: string;
+  sha256: string;
+  snapshot_ref: string | null;
+  bytes: number;
+  omitted_reason?: string;
+}
+
 export interface WorkspaceRepairEvidence {
+  head: string | null;
+  git_status: string;
   affected: string[];
   diff_excerpt: string;
   diff_ref: string | null;
   diff_truncated: boolean;
   workspace_hash: string | null;
-  workspace_hash_kind: "git_head_and_diff" | "unavailable";
+  workspace_hash_kind: "git_head_and_diff" | "git_head_diff_and_untracked" | "unavailable";
   untracked: string[];
+  untracked_artifacts: UntrackedRepairArtifact[];
 }
 
 const DIFF_STORE_CAP = 256 * 1024;
+const SNAPSHOT_CAP = 64 * 1024;
 
 const EXCERPT = 1200;
 
@@ -60,6 +72,8 @@ function clip(value: string, max = EXCERPT): string {
 
 function unavailableEvidence(): WorkspaceRepairEvidence {
   return {
+    head: null,
+    git_status: "",
     affected: [],
     diff_excerpt: "",
     diff_ref: null,
@@ -67,7 +81,57 @@ function unavailableEvidence(): WorkspaceRepairEvidence {
     workspace_hash: null,
     workspace_hash_kind: "unavailable",
     untracked: [],
+    untracked_artifacts: [],
   };
+}
+
+function snapshotUntracked(workspace: string, label: string, paths: string[]): UntrackedRepairArtifact[] {
+  const safe = label.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 80) || "repair";
+  const dir = join(workspace, ".evolveloop", "repair-snapshots", safe);
+  const out: UntrackedRepairArtifact[] = [];
+  for (const rel of paths) {
+    const abs = resolve(workspace, rel);
+    const inside = relative(resolve(workspace), abs);
+    if (inside.startsWith("..") || inside.includes("..")) {
+      out.push({ path: rel, sha256: "", snapshot_ref: null, bytes: 0, omitted_reason: "outside_workspace" });
+      continue;
+    }
+    let info: ReturnType<typeof statSync>;
+    try {
+      info = statSync(abs);
+    } catch {
+      out.push({ path: rel, sha256: "", snapshot_ref: null, bytes: 0, omitted_reason: "unreadable" });
+      continue;
+    }
+    if (!info.isFile()) {
+      out.push({
+        path: rel,
+        sha256: createHash("sha256").update(`directory:${rel}`).digest("hex"),
+        snapshot_ref: null,
+        bytes: 0,
+        omitted_reason: "not_a_file",
+      });
+      continue;
+    }
+    if (info.size > SNAPSHOT_CAP) {
+      out.push({
+        path: rel,
+        sha256: createHash("sha256").update(`oversized:${rel}:${info.size}`).digest("hex"),
+        snapshot_ref: null,
+        bytes: info.size,
+        omitted_reason: "over_64kib",
+      });
+      continue;
+    }
+    const body = readFileSync(abs);
+    const sha = createHash("sha256").update(body).digest("hex");
+    mkdirSync(dir, { recursive: true });
+    const snapName = rel.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120) || "file";
+    const snapPath = join(dir, `${sha.slice(0, 12)}-${snapName}`);
+    writeFileSync(snapPath, body);
+    out.push({ path: rel, sha256: sha, snapshot_ref: snapPath, bytes: body.length });
+  }
+  return out;
 }
 
 function git(workspace: string, args: string[], maxBuffer = DIFF_STORE_CAP + 65_536): { status: number | null; stdout: string } {
@@ -95,8 +159,8 @@ export function affectedFromDiff(diff: string, limit = 40): string[] {
 }
 
 /**
- * Tracked `git diff HEAD` plus porcelain names. Untracked file bodies stay on disk.
- * The hash is HEAD + stored diff + porcelain. It is not a hash of every file.
+ * Tracked `git diff HEAD`, porcelain, and capped snapshots of untracked files.
+ * The prompt lists snapshot paths. It does not inline those bodies.
  */
 export function collectWorkspaceRepairEvidence(workspace: string, label: string): WorkspaceRepairEvidence {
   const inside = git(workspace, ["rev-parse", "--is-inside-work-tree"]);
@@ -121,13 +185,22 @@ export function collectWorkspaceRepairEvidence(workspace: string, label: string)
     .slice(0, 40);
 
   const headSha = head.stdout.trim();
-  const workspaceHash = createHash("sha256")
-    .update(headSha)
-    .update("\0")
-    .update(storedDiff)
-    .update("\0")
-    .update(porcelain.status === 0 ? porcelain.stdout : "")
-    .digest("hex");
+  const artifacts = snapshotUntracked(workspace, label, untracked);
+  const statusText = porcelain.status === 0 ? porcelain.stdout : "";
+  const hasher = createHash("sha256");
+  hasher.update(resolve(workspace)).update("\0").update(headSha).update("\0").update(storedDiff).update("\0").update(statusText);
+  for (const artifact of artifacts) {
+    hasher.update("\0").update(artifact.path).update("\0").update(artifact.sha256);
+    if (artifact.snapshot_ref) {
+      try {
+        hasher.update(readFileSync(artifact.snapshot_ref));
+      } catch {
+        hasher.update("missing-snapshot");
+      }
+    }
+  }
+  const workspaceHash = hasher.digest("hex");
+  const hashKind = artifacts.length > 0 ? "git_head_diff_and_untracked" : "git_head_and_diff";
 
   let diffRef: string | null = null;
   if (storedDiff.length > 0 || untracked.length > 0) {
@@ -138,20 +211,25 @@ export function collectWorkspaceRepairEvidence(workspace: string, label: string)
     const body = [
       `# git diff --no-ext-diff --unified=3 HEAD`,
       `# truncated=${diffTruncated}`,
-      untracked.length ? `# untracked names only: ${untracked.join(", ")}` : "# untracked: none",
+      untracked.length
+        ? `# untracked names: ${untracked.join(", ")} (bodies are snapshots, not this diff)`
+        : "# untracked: none",
       storedDiff,
     ].join("\n");
     writeFileSync(diffRef, body, "utf-8");
   }
 
   return {
+    head: headSha,
+    git_status: statusText.trim(),
     affected: affectedFromDiff(storedDiff),
     diff_excerpt: clip(storedDiff),
     diff_ref: diffRef,
     diff_truncated: diffTruncated,
     workspace_hash: workspaceHash,
-    workspace_hash_kind: "git_head_and_diff",
+    workspace_hash_kind: hashKind,
     untracked,
+    untracked_artifacts: artifacts,
   };
 }
 
@@ -198,17 +276,27 @@ export function buildRepairContext(input: {
       ? `Full diff reference: ${evidence.diff_ref}`
       : "Full diff reference: unavailable",
     `Diff truncated: ${evidence?.diff_truncated ?? false}`,
+    evidence?.head ? `HEAD: ${evidence.head}` : "HEAD: unavailable",
+    evidence?.git_status
+      ? `Git status: ${clip(evidence.git_status, 500)}`
+      : "Git status: clean or unavailable",
     hash
       ? `Workspace hash (${hashKind}): ${hash}`
       : "Workspace hash: unavailable",
     evidence?.untracked.length
       ? `Untracked names: ${evidence.untracked.join(", ")}`
       : "Untracked names: (none)",
+    ...(evidence?.untracked_artifacts ?? []).map((artifact) =>
+      artifact.snapshot_ref
+        ? `Untracked snapshot ${artifact.path} sha256=${artifact.sha256} ref=${artifact.snapshot_ref} bytes=${artifact.bytes}`
+        : `Untracked snapshot ${artifact.path} omitted (${artifact.omitted_reason ?? "unavailable"})`,
+    ),
     output ? `Output excerpt: ${output}` : "Output excerpt: (none collected)",
     input.prior_attempts.length
       ? `Prior attempt signatures: ${input.prior_attempts.join(", ")}`
       : "Prior attempt signatures: (none)",
     "Change only what the finding requires. Do not rewrite unrelated files.",
+    "When the output shows an assertion, edit that file with one fs.write or fs.patch. A test failure is not a missing file.",
     "Read the diff reference in this workspace. Do not expect the repository body in this prompt.",
   ];
   return {

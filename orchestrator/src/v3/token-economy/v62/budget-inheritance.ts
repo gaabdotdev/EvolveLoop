@@ -38,6 +38,13 @@ export interface BudgetLimits {
   max_children?: number;
   /** Fraction of run budget protected strictly for mandatory verification (default 0.15). */
   verification_reserve_ratio?: number;
+  /**
+   * Extra fraction withheld from workers and subagents for recovery.
+   * Default 0, so existing pools keep the V6.2 verification-only reserve.
+   * Recovery may use it. It cannot be spent by a worker. Verifiers keep the
+   * verification reserve and are not blocked by this slice.
+   */
+  recovery_reserve_ratio?: number;
 }
 
 export interface BudgetScopeNode {
@@ -108,18 +115,21 @@ export class HierarchicalBudgetPool {
   private readonly reconciliations: BudgetReconciliationRecord[] = [];
   private readonly runScopeId: string;
   private readonly verificationReserveRatio: number;
+  private readonly recoveryReserveRatio: number;
 
   constructor(runScopeId: string, runLimits: BudgetLimits) {
     this.runScopeId = runScopeId;
     const ratio =
       runLimits.verification_reserve_ratio ?? DEFAULT_VERIFICATION_RESERVE_RATIO;
     this.verificationReserveRatio = Math.max(0, Math.min(0.5, ratio));
+    this.recoveryReserveRatio = Math.max(0, Math.min(0.5, runLimits.recovery_reserve_ratio ?? 0));
     this.scopes.set(runScopeId, {
       scope_id: runScopeId,
       role: "orchestrator",
       limits: {
         ...runLimits,
         verification_reserve_ratio: this.verificationReserveRatio,
+        recovery_reserve_ratio: this.recoveryReserveRatio,
       },
       self_tokens: 0,
       self_cost_usd: 0,
@@ -136,6 +146,15 @@ export class HierarchicalBudgetPool {
   getVerificationReserveTokens(): number {
     const root = this.scopes.get(this.runScopeId)!;
     return Math.ceil(root.limits.max_tokens * this.verificationReserveRatio);
+  }
+
+  getRecoveryReserveTokens(): number {
+    const root = this.scopes.get(this.runScopeId)!;
+    return Math.ceil(root.limits.max_tokens * this.recoveryReserveRatio);
+  }
+
+  hasScope(scopeId: string): boolean {
+    return this.scopes.has(scopeId);
   }
 
   /**
@@ -236,10 +255,15 @@ export class HierarchicalBudgetPool {
 
     const root = this.scopes.get(this.runScopeId)!;
     const reserve = this.getVerificationReserveTokens();
+    const recoveryReserve = this.getRecoveryReserveTokens();
     const runConsumed = this.getSubtreeTokens(this.runScopeId);
     const runRemaining = Math.max(0, root.limits.max_tokens - runConsumed);
     const runAvailableForRole =
-      role === "verifier" ? runRemaining : Math.max(0, runRemaining - reserve);
+      role === "verifier"
+        ? runRemaining
+        : role === "recovery"
+          ? Math.max(0, runRemaining - reserve)
+          : Math.max(0, runRemaining - reserve - recoveryReserve);
 
     // Also clamp by every ancestor's remaining budget
     let minAvailable = runAvailableForRole;
@@ -294,15 +318,24 @@ export class HierarchicalBudgetPool {
     }
 
     if (estimatedTokens > availableForRole) {
+      const recoveryReserve = this.getRecoveryReserveTokens();
       const hitReserve =
         role !== "verifier" &&
         estimatedTokens <= totalRemaining &&
         totalRemaining - estimatedTokens < reserve;
+      const hitRecovery =
+        !hitReserve &&
+        role !== "verifier" &&
+        role !== "recovery" &&
+        recoveryReserve > 0 &&
+        estimatedTokens <= Math.max(0, totalRemaining - reserve);
       return {
         allowed: false,
         reason: hitReserve
           ? `verification_reserve_protected:reserve=${reserve},remaining=${totalRemaining}`
-          : `budget_exceeded:requested=${estimatedTokens},available=${availableForRole}`,
+          : hitRecovery
+            ? `recovery_reserve_protected:reserve=${recoveryReserve},remaining=${totalRemaining}`
+            : `budget_exceeded:requested=${estimatedTokens},available=${availableForRole}`,
         remaining_tokens: totalRemaining,
         verification_reserve_tokens: reserve,
         available_for_role_tokens: availableForRole,
@@ -347,7 +380,9 @@ export class HierarchicalBudgetPool {
       throw new Error(`Budget scope not found: ${input.scope_id}`);
     }
     node.self_tokens += Math.max(0, Math.trunc(input.tokens));
-    node.self_cost_usd += Math.max(0, input.cost_usd ?? 0);
+    if (typeof input.cost_usd === "number" && Number.isFinite(input.cost_usd)) {
+      node.self_cost_usd += Math.max(0, input.cost_usd);
+    }
     if (input.count_attempt !== false) {
       node.self_attempts += 1;
     }

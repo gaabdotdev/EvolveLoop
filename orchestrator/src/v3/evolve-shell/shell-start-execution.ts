@@ -9,7 +9,8 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   createDefaultBackendRegistry,
   resolveActiveOrchestratorBackend,
@@ -26,6 +27,7 @@ import {
 } from "../security/harness-consent.js";
 import { defaultStateDbPath, StateDb } from "../state-db/store.js";
 import type { PersistedGoalContract } from "../state-db/types.js";
+import type { AuthorityContext } from "../../authority/capability-authority.js";
 import { formatSessionTransitionUi } from "../../cli/product-copy.js";
 import type { GoalContract } from "../goal-contract/types.js";
 import {
@@ -34,6 +36,20 @@ import {
   writeImmutablePrompt,
   type NativeTool,
 } from "../closed-loop/index.js";
+import { workspaceNativeTools } from "../closed-loop/native-tools.js";
+import { completeWithLocalVerifier, dispatchAiVerifier } from "../closed-loop/verifier.js";
+import {
+  composeTeam,
+  defaultVendoredRoot,
+  loadCatalog,
+  loadRunbooks,
+  loadSpecialistL2,
+} from "../specialists/index.js";
+import { scheduleSpecialistTeam, specialistWorkerPrompt } from "../specialists/bind-team.js";
+import {
+  HierarchicalBudgetPool,
+  type GlobalTokenLedgerEntry,
+} from "../token-economy/v62/index.js";
 import type { EvidenceValidatorOptions } from "../circuit/evidence-validator.js";
 import { runEvidenceValidator } from "../circuit/evidence-validator.js";
 import type { VerificationCommand } from "../closed-loop/verify-commands.js";
@@ -166,6 +182,11 @@ export async function startAuthorizedExecution(opts: {
   skip_diff_gate?: boolean;
   independent_review_gate?: EvidenceValidatorOptions["independent_review_gate"];
   native_tools?: NativeTool[];
+  /** Defaults to the workspace tool set when omitted. Pass [] to keep the loop tool-less. */
+  tool_authority?: AuthorityContext;
+  /** Dispatch the local read-only verifier after deterministic validation. */
+  enable_ai_verifier?: boolean;
+  preset_slug?: string;
   /** Injectable user config options (e.g. temp config.json / env in tests). */
   configOptions?: LoadUserConfigOptions;
 }): Promise<ShellStartExecutionResult> {
@@ -436,7 +457,18 @@ export async function startAuthorizedExecution(opts: {
         },
       });
 
-    const runTurn = async (promptText: string) => {
+    const ledger: GlobalTokenLedgerEntry[] = [];
+    const specialistRuns: Array<Record<string, unknown>> = [];
+    let scheduledIds: string[] = [];
+    const pool = new HierarchicalBudgetPool(work_id, {
+      max_tokens: 200_000,
+      verification_reserve_ratio: 0.15,
+      recovery_reserve_ratio: 0.1,
+    });
+    const tools = opts.native_tools ?? workspaceNativeTools();
+    const localBackend = backend.id === "ollama";
+
+    const runTurn = async (promptText: string, role: "worker" | "recovery" = "worker") => {
       const request = {
         work_id,
         task_id,
@@ -453,17 +485,43 @@ export async function startAuthorizedExecution(opts: {
       };
       if (backend.execution_kind === "api_runtime") {
         return runNativeToolLoop({
+          max_iterations: role === "recovery" ? 6 : 4,
           request,
           complete: (req) => backend.execute(req),
-          tools: opts.native_tools ?? [],
+          tools,
           workspace,
           model_id: config.model || backend.id,
           provider_id: backend.id,
           session_id: session.session_id,
           run_id: work_id,
+          role,
+          budget_pool: pool,
+          ledger,
+          authority: tools.length
+            ? (opts.tool_authority ?? {
+                workspaceRoot: workspace,
+                allowShell: true,
+                allowWrite: true,
+                allowNetwork: false,
+                confirmed: true,
+              })
+            : undefined,
+          model: {
+            model_id: config.model || backend.id,
+            provider_id: backend.id,
+            location: localBackend ? "local" : "cloud",
+            version: "runtime",
+            cost_per_1k_input_usd: 0,
+            cost_per_1k_output_usd: 0,
+            max_context_tokens: 200_000,
+            supported_roles: ["worker", "recovery", "verifier", "orchestrator"],
+            available: true,
+            price_known: localBackend,
+          },
         });
       }
-      return backend.execute(request);
+      const result = await backend.execute(request);
+      return { ...result, iterations: 1, tool_trace: [], gateway_calls: 0 };
     };
 
     let execResult: BackendExecutionResult | null = null;
@@ -480,6 +538,96 @@ export async function startAuthorizedExecution(opts: {
         `${formatSessionTransitionUi("WAITING_AGENTS")} (backend=${backend.id}${config.model ? ` · model=${config.model}` : ""} · kind=${backend.execution_kind})…`,
       );
 
+      let specialistSection = "";
+      let ranSpecialists = false;
+      try {
+        const catalog = loadCatalog({});
+        const preset = opts.preset_slug
+          ? loadRunbooks(defaultVendoredRoot(), catalog).find((book) => book.slug === opts.preset_slug)
+          : undefined;
+        const plan = composeTeam({
+          objective: contract.objective,
+          catalog,
+          ...(preset ? { preset } : {}),
+        });
+        if (plan.members.length > 0) {
+          const scheduled = scheduleSpecialistTeam({
+            dataDir: join(workspace, ".evolveloop", "v3-data"),
+            workId: work_id,
+            goalContractId: contract.goal_contract_id,
+            goalContractVersion: contract.version,
+            plan,
+          });
+          scheduledIds = scheduled.newly_started;
+          const implementers = plan.members.filter((member) => member.role !== "review");
+          if (backend.execution_kind === "api_runtime" && implementers.length > 0) {
+            ranSpecialists = true;
+            for (let index = 0; index < implementers.length; index += 1) {
+              const member = implementers[index]!;
+              const entry = catalog.find((row) => row.id === member.profile_id);
+              const body = entry ? loadSpecialistL2(entry).body : "";
+              const prompt = specialistWorkerPrompt({
+                profileName: member.profile_name,
+                profileId: member.profile_id,
+                body,
+                objective: contract.objective,
+                criteria: criteria.map((item) => item.description ?? ""),
+                constraints,
+              });
+              const promptPath =
+                index === implementers.length - 1
+                  ? writeImmutablePrompt(workspace, session.session_id, 0, prompt)
+                  : join(workspace, ".evolveloop", "specialists", `${member.profile_id}.md`);
+              if (index !== implementers.length - 1) {
+                mkdirSync(join(workspace, ".evolveloop", "specialists"), { recursive: true });
+                writeFileSync(promptPath, prompt, "utf-8");
+              }
+              write(`Especialista ${member.profile_id} em execução.`);
+              const turn = await runTurn(prompt, "worker");
+              execResult = turn;
+              ledgerId = recordLedger(turn).entry_id;
+              specialistRuns.push({
+                profile_id: member.profile_id,
+                role: member.role,
+                prompt_path: promptPath,
+                status: turn.status,
+                tool_trace: turn.tool_trace,
+              });
+            }
+            for (const member of plan.members.filter((item) => item.role === "review")) {
+              specialistRuns.push({
+                profile_id: member.profile_id,
+                role: member.role,
+                status: "deferred_to_verifier",
+                tool_trace: [],
+              });
+            }
+          } else {
+            const bodies = plan.members.map((member) => {
+              const entry = catalog.find((row) => row.id === member.profile_id);
+              if (!entry) return "";
+              const full = loadSpecialistL2(entry);
+              const body = full.body.length > 2500 ? `${full.body.slice(0, 2500)}\n…` : full.body;
+              return `### ${member.profile_name} (${member.profile_id})\n${body}`;
+            });
+            specialistSection = [
+              "",
+              "## Specialists",
+              plan.justification,
+              "A specialist profile does not grant tools or permissions. The Core does.",
+              `Scheduler started: ${scheduled.newly_started.join(", ") || "(none)"}`,
+              ...bodies,
+            ].join("\n");
+          }
+        }
+      } catch (err) {
+        if (ranSpecialists) throw err;
+        write(
+          `Especialistas não foram compostos: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+
+      if (!ranSpecialists) {
       const prompt = [
       `You are the EvolveLoop executor for an MSO-authorized Goal Contract.`,
       `goal_contract_id: ${contract.goal_contract_id}`,
@@ -505,10 +653,22 @@ export async function startAuthorizedExecution(opts: {
       ),
       ``,
         `Implement the objective, run the project's verification (e.g. pytest/npm test), and stop when green.`,
+        specialistSection,
       ].join("\n");
       writeImmutablePrompt(workspace, session.session_id, 0, prompt);
-      execResult = await runTurn(prompt);
-      ledgerId = recordLedger(execResult).entry_id;
+      const turn = await runTurn(prompt, "worker");
+      execResult = turn;
+      ledgerId = recordLedger(turn).entry_id;
+      specialistRuns.push({
+        profile_id: "generalist",
+        role: "worker",
+        status: turn.status,
+        tool_trace: turn.tool_trace,
+      });
+      }
+      if (!execResult) {
+        throw new Error("authorized execution produced no backend result");
+      }
       db.transitionMso({
         session_id: session.session_id,
         to: "VALIDATING",
@@ -521,7 +681,7 @@ export async function startAuthorizedExecution(opts: {
       );
     }
 
-    return await settleAuthorizedDelivery({
+    const settled = await settleAuthorizedDelivery({
       db,
       workspace,
       session_id: session.session_id,
@@ -541,9 +701,59 @@ export async function startAuthorizedExecution(opts: {
       skip_diff_gate: opts.skip_diff_gate,
       independent_review_gate: opts.independent_review_gate,
       run_validator: opts.run_validator,
-      execute_repair: runTurn,
+      ai_verifier: opts.enable_ai_verifier
+        ? async (input) => {
+            const scopeId = `${work_id}:verifier`;
+            if (!pool.hasScope(scopeId)) {
+              pool.allocateChild({
+                scope_id: scopeId,
+                parent_scope_id: pool.getRunScopeId(),
+                role: "verifier",
+                requested_limits: { max_tokens: Math.max(1, pool.getVerificationReserveTokens()) },
+              });
+            }
+            return dispatchAiVerifier({
+              pkg: {
+                task_id,
+                objective: input.objective,
+                criteria: input.criteria,
+                diff_excerpt: input.diff_excerpt,
+                test_results: input.test_results,
+                evidence_refs: [],
+                constraints: [...constraints],
+                worker_session_id: input.worker_session_id,
+                verifier_session_id: `verifier-${session.session_id}`,
+                worker_model: config.model,
+              },
+              complete: (verifierPrompt) =>
+                completeWithLocalVerifier({
+                  prompt: verifierPrompt,
+                  pool,
+                  ledger,
+                  runId: work_id,
+                  scopeId,
+                }),
+            });
+          }
+        : undefined,
+      execute_repair: (prompt) => runTurn(prompt, "recovery"),
       record_ledger: recordLedger,
     });
+    try {
+      const dir = join(workspace, ".evolveloop");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "global-token-ledger.json"),
+        JSON.stringify({ work_id, entries: ledger }, null, 2),
+      );
+      writeFileSync(
+        join(dir, "specialist-runs.json"),
+        JSON.stringify({ work_id, scheduled: scheduledIds, runs: specialistRuns }, null, 2),
+      );
+    } catch (err) {
+      write(`Não gravei o ledger local: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return settled;
   } finally {
     db.close();
   }

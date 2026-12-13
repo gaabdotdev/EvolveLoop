@@ -159,6 +159,15 @@ describe("V6.4 specialists", () => {
     });
     expect(plan.members.length).toBe(1);
     expect(plan.members[0]?.profile_id).toContain("backend");
+    const concrete = composeTeam({
+      objective:
+        "The backend developer and the frontend developer must edit only lib.mjs so add returns a plus b and npm test passes. Do not edit test.mjs.",
+      catalog,
+    });
+    const concreteIds = concrete.members.map((member) => member.profile_id);
+    expect(concreteIds).toContain("engineering-backend-architect");
+    expect(concreteIds).toContain("engineering-frontend-developer");
+    expect(concreteIds).not.toContain("unity-editor-tool-developer");
     const selected = loadSpecialistL2(active.find((row) => row.id === plan.members[0]?.profile_id)!);
     expect(selected.body.length).toBeGreaterThan(selected.description.length);
     expect(profileGrantsTools()).toBe(false);

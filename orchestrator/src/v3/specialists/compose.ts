@@ -17,16 +17,28 @@ export interface TeamPlan {
   full_catalog_tokens_avoided: number;
 }
 
+/** Callers cannot raise this. A preset's always-on group stops at three. */
+export const ALWAYS_ON_CAP = 3;
+
 const STOP = new Set([
   "the", "and", "for", "with", "para", "com", "uma", "que", "dos", "das", "from", "this", "that",
   "implement", "create", "add", "build", "fix",
+]);
+
+/** Role nouns and instruction words. They match too many profiles to rank a specialist. */
+const GENERIC = new Set([
+  "developer", "developers", "engineer", "engineers", "engineering",
+  "editor", "tool", "tools", "test", "tests", "testing",
+  "edit", "only", "must", "returns", "return", "plus", "passes", "pass",
+  "code", "file", "files", "using", "should", "make", "change",
+  "npm", "node", "function", "module", "project",
 ]);
 
 function tokens(text: string): string[] {
   return text
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 3 && !STOP.has(token));
+    .filter((token) => token.length > 3 && !STOP.has(token) && !GENERIC.has(token));
 }
 
 export function scoreProfile(profile: SpecialistL0, objective: string): number {
@@ -52,7 +64,11 @@ export function composeTeam(input: {
 }): TeamPlan {
   const active = input.catalog.filter((row) => row.status === "active");
   const fullTokens = active.reduce((sum, row) => sum + Math.ceil(row.description.length / 4) + 40, 0);
-  const maxMembers = input.max_members ?? 3;
+  const requested = input.max_members ?? ALWAYS_ON_CAP;
+  const maxMembers = Math.min(
+    ALWAYS_ON_CAP,
+    Math.max(1, Number.isFinite(requested) ? Math.trunc(requested) : 1),
+  );
   const rejected: TeamPlan["rejected"] = [];
 
   if (input.preset) {
