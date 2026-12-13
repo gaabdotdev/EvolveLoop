@@ -32,7 +32,9 @@ Suíte `tests/unit` neste worktree, com o venv `tiktoken==0.8.0` já instalado e
 - 1491 testes passaram, 1 falhou, 2 skipped (1494).
 - Duração do processo: 51,49 s. O tempo somado dos testes no relatório do Vitest é 202,17 s e não é o wall-clock.
 - A única falha é `v22-p0-baseline`, tarefa `retomada`, descrita abaixo.
-- Os dois skipped estão em `v1-sec-01-bwrap-wrapper` e `m20-sandbox-bwrap-active`. O motivo de cada skip não foi aberto neste registo.
+- Os dois skipped estão em `v1-sec-01-bwrap-wrapper` e `m20-sandbox-bwrap-active`. O motivo de cada skip está agora em `docs/v6/V6.4/benchmarks/BUBBLEWRAP-SKIPS.md`.
+
+Actualização 2026-12-13 (Recovery Reliability): a falha `curta`/`B0.input_tokens` (217380 vs 213811) foi classificada como obsolescência do relatório preso a `53ad059`. O histórico ficou em `docs/v22/baseline/raw/p0-baseline-report.tree-53ad059.json`. O relatório activo foi regenerado; ver `docs/v22/baseline/BASELINE-V64-RR.md` e `docs/v6/V6.4/RECOVERY-RELIABILITY-REPORT.md`.
 - O número 1.480 da branch de funcionalidade não é este resultado.
 
 Nesse mesmo run, o teste de Laya consultou o Ollama local. `GET /api/tags` respondeu; `generate` voltou `chars=0` e o teste ficou `UNAVAILABLE`. Não foi uma completion paga.

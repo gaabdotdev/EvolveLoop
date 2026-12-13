@@ -9,7 +9,7 @@ A árvore `/home/gaab/Documentos/EvolveLoop` permanece em `feat/v6.3-live-execut
 
 Um critério só fica fechado quando o teste correspondente passou. Presença de ficheiro não chega.
 
-O worktree de benchmark `test/v6.4-real-project-benchmarks` tem o relatório `docs/v6/V6.4/MATURITY-GATE-REPORT.md`. O gate está `NOT PASSED`. Há uma completion local, um pipeline com especialistas e verifier, e um reparo que o modelo não concluiu. OpenRouter não foi chamado. Os três projectos de benchmark não começaram.
+O worktree de benchmark `test/v6.4-real-project-benchmarks` tem o relatório `docs/v6/V6.4/MATURITY-GATE-REPORT.md`. O Maturity Gate permanece `NOT PASSED` (histórico). A sprint de Recovery Reliability está em `docs/v6/V6.4/RECOVERY-RELIABILITY-REPORT.md` e está `PASSED` (2026-12-13, HEAD `67b6b12`). OpenRouter não foi chamado. TaskFlow, StockFlow e DevPulse não começaram.
 
 ## O que o caminho autorizado faz agora
 
@@ -106,3 +106,13 @@ O pacote de reparo desta branch grava o diff rastreado e o hash git. `v64-repair
 Neste checkout, com o ambiente do host, as mesmas sete falhas voltaram. Três ficaram classificadas como contaminação ambiental e os testes passaram a fixar o estado inicial. Quatro eram o `tiktoken` ausente. Com o venv documentado, a suíte `tests/unit` ficou em 1491 passed, 1 failed e 2 skipped. A falha restante é `retomada` contra o relatório preso a `53ad059`. Esse relatório não foi reescrito.
 
 O gate de maturidade está em `docs/v6/V6.4/MATURITY-GATE-REPORT.md`. Não está aprovado. TaskFlow, StockFlow e DevPulse não começaram.
+
+## Recovery Reliability (benchmark branch)
+
+Relatório: `docs/v6/V6.4/RECOVERY-RELIABILITY-REPORT.md`.
+
+- `REPAIR_NO_EFFECT` + adaptação de estratégia implementados.
+- Docker create→collect→cleanup sem `--rm` prematuro.
+- Baseline V22 actual versionada; histórico `53ad059` preservado em `p0-baseline-report.tree-53ad059.json`.
+- Cenários reais A/B/C com Ollama `qwen3:8b`: Core `DELIVERY_ACCEPTED`.
+- Suíte unitária pós-missão: 1519 passed, 0 failed, 2 skipped (bubblewrap negativos).
