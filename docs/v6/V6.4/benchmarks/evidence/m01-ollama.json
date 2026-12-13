@@ -1,0 +1,14 @@
+{
+  "kind": "v64_real_inference",
+  "provider_id": "ollama",
+  "model": "qwen3:8b",
+  "status": "ok",
+  "code": "OK",
+  "text": "pong",
+  "tokens_in": 23,
+  "tokens_out": 2,
+  "cost_usd": null,
+  "cost_provenance": "reported",
+  "latency_ms": 2621,
+  "mock": false
+}

@@ -1,0 +1,30 @@
+{
+  "kind": "v64_local_tool_write",
+  "provider_id": "ollama",
+  "model": "qwen3:8b",
+  "openrouter": false,
+  "mock": false,
+  "wrote_marker": true,
+  "written": "LIVE_TOOL_MARKER_6412",
+  "trace": [
+    {
+      "turn": 1,
+      "calls": [
+        "fs.read"
+      ],
+      "content": ""
+    },
+    {
+      "turn": 2,
+      "calls": [
+        "fs.write"
+      ],
+      "content": ""
+    },
+    {
+      "turn": 3,
+      "calls": [],
+      "content": "The content from `note.txt` has been successfully written to `out.txt`. The file `out.txt` now contains the exact content retrieved from `note.txt`, including the marker. Let me kn"
+    }
+  ]
+}

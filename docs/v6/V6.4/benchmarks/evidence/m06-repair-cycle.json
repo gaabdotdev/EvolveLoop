@@ -1,0 +1,66 @@
+{
+  "kind": "v64_repair_cycle",
+  "mock": false,
+  "workspace": "/tmp/v64-repair-0mi5HF",
+  "latency_ms": 9853,
+  "objective": "backend add must return plus",
+  "result": {
+    "delivery": "BLOCKED",
+    "mso_state": "BLOCKED",
+    "message_pt": "Entrega bloqueada (test). command_failed:test:EXIT_NONZERO",
+    "repair_attempts": 1,
+    "continuation": null,
+    "model_used": "qwen3:8b"
+  },
+  "lib_returns_sum": false,
+  "lib_mjs": "export function add(a, b) {\n  return a - b;\n}\n",
+  "specialists": [
+    {
+      "profile_id": "engineering-backend-architect",
+      "status": "ok",
+      "tools": []
+    }
+  ],
+  "event_types": [
+    "verification.started",
+    "verification.failed",
+    "recovery.started",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "verification.started",
+    "verification.failed",
+    "run.blocked"
+  ],
+  "recovery_events": [
+    {
+      "type": "recovery.started",
+      "summary": "Logical resume attempt 1 for test",
+      "metadata": {
+        "provenance": "native_event",
+        "continuation": "logical_resume",
+        "native_resume": false,
+        "prompt_path": "/tmp/v64-repair-0mi5HF/.evolveloop/harness-prompts/mso-32636d30-4518-4b48-b376-3643fc854616-attempt-1.md"
+      }
+    }
+  ],
+  "log_tail": [
+    "Iniciando execução autorizada para gc-21e7c7c3b5…",
+    "Objetivo: backend add must return plus",
+    "Session mso-32636d30-4518-4b48-b376-3643fc854616 criada (início).",
+    "Session → carregando",
+    "Session → analisando",
+    "Session → decompondo",
+    "Session → delegando",
+    "Session → aguardando agents (backend=ollama · model=qwen3:8b · kind=api_runtime)…",
+    "Especialista engineering-backend-architect em execução.",
+    "Session → validando (backend=ollama status=ok)",
+    "Validação determinística em curso.",
+    "Session → delegando (reparo 1, mesma sessão, invocação nova)",
+    "Validação determinística em curso.",
+    "Session → bloqueada (test: command_failed:test:EXIT_NONZERO)"
+  ]
+}

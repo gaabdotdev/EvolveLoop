@@ -9,6 +9,8 @@ A árvore `/home/gaab/Documentos/EvolveLoop` permanece em `feat/v6.3-live-execut
 
 Um critério só fica fechado quando o teste correspondente passou. Presença de ficheiro não chega.
 
+O worktree de benchmark `test/v6.4-real-project-benchmarks` tem o relatório `docs/v6/V6.4/MATURITY-GATE-REPORT.md`. O gate está `NOT PASSED`. Há uma completion local, um pipeline com especialistas e verifier, e um reparo que o modelo não concluiu. OpenRouter não foi chamado. Os três projectos de benchmark não começaram.
+
 ## O que o caminho autorizado faz agora
 
 `startAuthorizedExecution` continua a criar a sessão MSO, a gravar o prompt da tentativa 0 e a chamar o backend. O retorno do backend deixa a sessão em `VALIDATING` e entra em `settleAuthorizedDelivery`.
@@ -16,7 +18,7 @@ Um critério só fica fechado quando o teste correspondente passou. Presença de
 - Sem comando de build, typecheck, lint ou teste, a entrega fica `BLOCKED`. `package.json` sem esses scripts já não passa.
 - Com validação `TRUE_FULL_PASS`, a sessão vai a `TRUE-FULL-PASS` e o resultado é `DELIVERY_ACCEPTED`.
 - Uma falha recuperável transita `VALIDATING → DELEGATING → WAITING_AGENTS`, grava um prompt novo e volta a validar. A sessão MSO é a mesma. O ficheiro do prompt anterior não é reescrito.
-- `require_independent_review` sem um PASS de outro agente e de outra sessão bloqueia. O mesmo executor não é chamado para “reparar” essa ausência. Não há segunda chamada de modelo automática para a revisão.
+- `require_independent_review` sem um PASS de outro agente e de outra sessão bloqueia, quando o chamador não liga o verificador. O mesmo executor não é chamado para “reparar” essa ausência. A TUI e o REPL passam `enable_ai_verifier`. Nesse caso o Core pede um veredito a uma sessão local separada e só aceita `PASS`.
 - Uma sessão deixada em `VALIDATING` pode ser retomada. Se a validação já passa, não há nova chamada ao provider.
 - OpenRouter passa pelo loop de tools do Core. Cada turno usa `GlobalTokenEconomyGateway.invoke` com `bypass_cache`. Argumentos JSON incompletos não são executados. Tool desconhecida ou recusada pela Capability Authority também não. O limite por omissão é 4 iterações.
 - Cursor e Antigravity continuam a ser um processo. O stdout deles é observação de harness. Tool calls internas não viram evento `agent.tool.*`. Tokens ausentes ficam `null`.
@@ -83,8 +85,9 @@ Importado em 2026-12-12 para `orchestrator/third_party/agency-agents/`. Aviso em
 
 - Não há retomada da conversa nativa do Cursor, do Antigravity ou do OpenRouter.
 - O harness não reporta as tools que correu por dentro.
-- A revisão independente exigida pelo contrato não dispara um modelo. Sem um PASS já registado, a entrega bloqueia.
-- O pacote de reparo ainda não foi exercido num repositório de produto. O hash é `HEAD` mais o diff armazenado, não o de todos os ficheiros. Corpos untracked ficam de fora.
+- Sem `enable_ai_verifier`, a revisão independente exigida pelo contrato continua a procurar um PASS já registado. Com a flag, há uma chamada local; o modelo do worker e o do verificador podem ser o mesmo, e isso fica registado.
+- O pacote de reparo guarda snapshots de ficheiros untracked até 64 KiB e entra com esses bytes no hash. Um teste descartável corrige `lib.mjs` a partir do snapshot. Ainda não houve um reparo em que o modelo lesse o snapshot e alterasse o ficheiro.
+- OpenRouter não está configurado. Não houve chamada paga. O ciclo de tools ao vivo foi Ollama `qwen3:8b`, não OpenRouter.
 - Não houve chamada paga, e2e num repositório de produto, nem benchmark de tempo.
 - `Ctrl+P` continua a ser pausa.
 
@@ -101,3 +104,5 @@ A branch `test/v6.4-real-project-benchmarks` parte de `18ab947` num worktree pr�
 O pacote de reparo desta branch grava o diff rastreado e o hash git. `v64-repair-evidence` e `v64-closed-loop` passaram juntos: 10 testes. `tsc --noEmit` exit 0.
 
 Neste checkout, com o ambiente do host, as mesmas sete falhas voltaram. Três ficaram classificadas como contaminação ambiental e os testes passaram a fixar o estado inicial. Quatro eram o `tiktoken` ausente. Com o venv documentado, a suíte `tests/unit` ficou em 1491 passed, 1 failed e 2 skipped. A falha restante é `retomada` contra o relatório preso a `53ad059`. Esse relatório não foi reescrito.
+
+O gate de maturidade está em `docs/v6/V6.4/MATURITY-GATE-REPORT.md`. Não está aprovado. TaskFlow, StockFlow e DevPulse não começaram.

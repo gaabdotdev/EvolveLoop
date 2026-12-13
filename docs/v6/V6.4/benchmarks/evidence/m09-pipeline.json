@@ -1,0 +1,218 @@
+{
+  "kind": "v64_pipeline",
+  "mock": false,
+  "provider": "ollama",
+  "model": "qwen3:8b",
+  "workspace": "/tmp/v64-gate-ZTIzqk",
+  "latency_ms": 24396,
+  "intake_kind": "goal_contract",
+  "goal_contract_id": "gc-cf5607a61a",
+  "result": {
+    "started": true,
+    "message_pt": "Entrega aceite pelo Core depois da validação determinística.",
+    "mso_state": "TRUE-FULL-PASS",
+    "delivery": "DELIVERY_ACCEPTED",
+    "repair_attempts": 0,
+    "continuation": null,
+    "backend_id": "ollama",
+    "model_used": "qwen3:8b"
+  },
+  "verifier_event": {
+    "type": "verification.completed",
+    "summary": "AI verifier PASS",
+    "verdict": "PASS",
+    "model_id": "qwen3:8b",
+    "verifier_session_id": "verifier-mso-bd97a92b-b0fc-4848-a74f-6ec129266148",
+    "worker_session_id": "mso-bd97a92b-b0fc-4848-a74f-6ec129266148",
+    "limitation": "same_model_independent_session",
+    "sequence": 12
+  },
+  "lib_mjs": "export function add(a, b) {\n  return a + b;\n}",
+  "lib_returns_sum": true,
+  "ledger_roles": [
+    "worker",
+    "verifier"
+  ],
+  "ledger_cost_classes": [
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 894
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 952
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 962
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 952
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 897
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 963
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 942
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 1087
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 941
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 1000
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 987
+    },
+    {
+      "role": "worker",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 1050
+    },
+    {
+      "role": "verifier",
+      "cost_class": "calculated",
+      "cost_usd": 0,
+      "total_tokens": 354
+    }
+  ],
+  "specialists": {
+    "scheduled": [
+      "work-794de582-engineering-backend-architect",
+      "work-794de582-engineering-frontend-developer",
+      "work-794de582-engineering-uswds-developer"
+    ],
+    "runs": [
+      {
+        "profile_id": "engineering-backend-architect",
+        "role": "implementation",
+        "status": "failed",
+        "tools": [
+          {
+            "name": "fs.read",
+            "status": "executed"
+          },
+          {
+            "name": "fs.patch",
+            "status": "executed"
+          },
+          {
+            "name": "fs.patch",
+            "status": "executed"
+          },
+          {
+            "name": "fs.patch",
+            "status": "executed"
+          }
+        ]
+      },
+      {
+        "profile_id": "engineering-frontend-developer",
+        "role": "research",
+        "status": "ok",
+        "tools": [
+          {
+            "name": "fs.read",
+            "status": "executed"
+          },
+          {
+            "name": "fs.write",
+            "status": "executed"
+          },
+          {
+            "name": "test.run",
+            "status": "executed"
+          }
+        ]
+      },
+      {
+        "profile_id": "engineering-uswds-developer",
+        "role": "research",
+        "status": "ok",
+        "tools": [
+          {
+            "name": "fs.read",
+            "status": "executed"
+          },
+          {
+            "name": "fs.write",
+            "status": "executed"
+          },
+          {
+            "name": "test.run",
+            "status": "executed"
+          }
+        ]
+      }
+    ]
+  },
+  "event_types": [
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "agent.tool.completed",
+    "verification.started",
+    "verification.completed",
+    "verification.completed",
+    "run.completed"
+  ],
+  "log_tail": [
+    "Iniciando execução autorizada para gc-cf5607a61a…",
+    "Objetivo: The backend developer and the frontend developer must edit only lib.mjs so add returns a plus b and npm test passes. Do not edit test.mjs.",
+    "Session mso-bd97a92b-b0fc-4848-a74f-6ec129266148 criada (início).",
+    "Session → carregando",
+    "Session → analisando",
+    "Session → decompondo",
+    "Session → delegando",
+    "Session → aguardando agents (backend=ollama · model=qwen3:8b · kind=api_runtime)…",
+    "Especialista engineering-backend-architect em execução.",
+    "Especialista engineering-frontend-developer em execução.",
+    "Especialista engineering-uswds-developer em execução.",
+    "Session → validando (backend=ollama status=ok)",
+    "Validação determinística em curso.",
+    "Session → concluída (verificada)"
+  ]
+}

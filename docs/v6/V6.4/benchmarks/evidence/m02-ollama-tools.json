@@ -1,0 +1,35 @@
+{
+  "kind": "v64_local_tool_cycle",
+  "provider_id": "ollama",
+  "model": "qwen3:8b",
+  "openrouter": false,
+  "mock": false,
+  "marker_returned_to_model": false,
+  "final_text_has_marker": false,
+  "turns": [
+    {
+      "turn": 1,
+      "http": 200,
+      "content": "",
+      "tool_calls": [
+        {
+          "name": "fs.read",
+          "arguments": {
+            "path": "note.txt"
+          }
+        }
+      ],
+      "prompt_eval_count": 165,
+      "eval_count": 21,
+      "tool_result_has_marker": true
+    },
+    {
+      "turn": 2,
+      "http": 200,
+      "content": "The content of note.txt is: \"This is a note.\"",
+      "tool_calls": [],
+      "prompt_eval_count": 207,
+      "eval_count": 14
+    }
+  ]
+}

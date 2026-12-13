@@ -1,0 +1,50 @@
+{
+  "kind": "v64_verifier_fail_case",
+  "mock": false,
+  "latency_ms": 4861,
+  "verdict": {
+    "task_id": "task-fail",
+    "verdict": "FAIL",
+    "findings": [],
+    "acceptance_checks": [
+      {
+        "id": "add(2, 3) must be 5",
+        "met": false
+      }
+    ],
+    "evidence_refs": [
+      "lib.mjs"
+    ],
+    "unsupported_claims": [],
+    "session_id": "verifier-fail",
+    "model_id": "qwen3:8b",
+    "provider_id": "ollama",
+    "limitation": "same_model_independent_session"
+  },
+  "ledger": [
+    {
+      "entry_id": "tok_1",
+      "timestamp": "2026-12-13T02:30:57.732Z",
+      "run_id": "m03-fail",
+      "scope_id": "m03-fail:verifier",
+      "role": "verifier",
+      "category": "verification",
+      "model_id": "qwen3:8b",
+      "provider_id": "ollama",
+      "location": "local",
+      "input_tokens": 236,
+      "output_tokens": 88,
+      "cached_input_tokens": 0,
+      "total_tokens": 324,
+      "cost_usd": 0,
+      "cost_class": "calculated",
+      "provenance": "reported",
+      "cache_hit": false,
+      "escalated": false,
+      "latency_ms": 4860,
+      "truncated": false,
+      "firewall_flags_count": 0,
+      "secrets_redacted_count": 0
+    }
+  ]
+}
