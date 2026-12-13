@@ -20,6 +20,24 @@ export interface SandboxExecRequest {
   stdin?: string;
 }
 
+/** Evidence captured before controlled container cleanup. */
+export interface DockerExecEvidence {
+  container_id: string;
+  image_digest: string | null;
+  command: string;
+  exit_code: number | null;
+  status: string;
+  stdout_ref: string | null;
+  stderr_ref: string | null;
+  workspace_id: string | null;
+  workspace_hash: string | null;
+  started_at: string;
+  finished_at: string;
+  duration_ms: number;
+  cleanup_status: "completed" | "failed" | "skipped" | "partial";
+  evidence_path?: string;
+}
+
 export interface SandboxExecResult {
   kind: "SandboxExecResult";
   backend_id: SandboxBackendId;
@@ -35,6 +53,8 @@ export interface SandboxExecResult {
   blocked?: boolean;
   block_reason?: string;
   limitations: string[];
+  /** Present when the docker backend completed create→collect→cleanup. */
+  docker_evidence?: DockerExecEvidence;
 }
 
 export interface SandboxBackend {

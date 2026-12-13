@@ -3,6 +3,7 @@
  * Repair keeps the same MSO session and writes a new prompt. It does not resume the provider chat.
  */
 
+import { accessSync, constants as fsConstants } from "node:fs";
 import { formatSessionTransitionUi } from "../../cli/product-copy.js";
 import type { BackendExecutionResult } from "../backends/types.js";
 import {
@@ -15,6 +16,14 @@ import type { StateDb } from "../state-db/store.js";
 import { classifyFailure, type ClassifiedFailure } from "./classify.js";
 import { appendLoopEvent, appendRepairHistory, writeImmutablePrompt } from "./history.js";
 import { buildRepairContext, collectWorkspaceRepairEvidence } from "./repair.js";
+import {
+  canAdaptRepairStrategy,
+  detectRepairEffect,
+  nextRepairStrategy,
+  type RepairAttemptRecord,
+  type RepairOutcomeCode,
+  type RepairStrategyId,
+} from "./repair-effect.js";
 import { listVerificationCommands, type VerificationCommand } from "./verify-commands.js";
 
 export interface DeliverySettlement {
@@ -78,10 +87,22 @@ export async function settleAuthorizedDelivery(opts: {
   const maxRepairs = opts.max_repairs ?? 2;
   const validate = opts.run_validator ?? runEvidenceValidator;
   const signatures: string[] = [];
+  const priorOutcomes: RepairAttemptRecord[] = [];
+  let strategy: RepairStrategyId = "baseline";
+  let lastOutcome: RepairOutcomeCode | null = null;
   let exec = opts.exec;
   let ledgerId = opts.ledger_entry_id;
   let repairs = 0;
   let promptAttempt = exec ? 1 : 0;
+
+  const workspaceWritable = (): boolean => {
+    try {
+      accessSync(opts.workspace, fsConstants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const base = {
     started: true,
@@ -301,21 +322,76 @@ export async function settleAuthorizedDelivery(opts: {
           hypothesis: failure.hypothesis,
         },
       });
-      if (!failure.recoverable || repairs >= maxRepairs || signatures.includes(failure.signature)) {
+      const sameSignature = signatures.includes(failure.signature);
+      const adaptLeft = canAdaptRepairStrategy(strategy, lastOutcome);
+      if (sameSignature && lastOutcome && lastOutcome !== "REPAIR_NO_EFFECT") {
+        lastOutcome = "REPAIR_SAME_ERROR";
+      }
+      if (
+        sameSignature &&
+        (lastOutcome === "REPAIR_SAME_ERROR" || lastOutcome === "REPAIR_EFFECTIVE") &&
+        adaptLeft
+      ) {
+        const previousStrategy: RepairStrategyId = strategy;
+        const adapted: RepairStrategyId = nextRepairStrategy(strategy, "REPAIR_SAME_ERROR");
+        strategy = adapted;
+        if (adapted !== previousStrategy) {
+          note({
+            type: "recovery.strategy_updated",
+            summary: `Repair strategy ${previousStrategy} → ${adapted}`,
+            metadata: {
+              provenance: "native_event",
+              from: previousStrategy,
+              to: adapted,
+              reason: "REPAIR_SAME_ERROR",
+            },
+          });
+          opts.write(`Estratégia de reparo actualizada: ${previousStrategy} → ${adapted}`);
+        }
+      }
+      const unproductive =
+        (lastOutcome === "REPAIR_NO_EFFECT" && !adaptLeft) ||
+        (sameSignature &&
+          (lastOutcome === "REPAIR_SAME_ERROR" || lastOutcome === "REPAIR_EFFECTIVE") &&
+          !canAdaptRepairStrategy(strategy, lastOutcome));
+      if (!failure.recoverable || repairs >= maxRepairs || unproductive) {
         return block(failure, validator.reasons[0] ?? validator.code);
       }
-      signatures.push(failure.signature);
+      if (!sameSignature) signatures.push(failure.signature);
       const failed = validator.command_results.find((row) => row.exit_code !== 0);
+      const evidenceBefore = collectWorkspaceRepairEvidence(
+        opts.workspace,
+        `${opts.session_id}-attempt-${promptAttempt}`,
+      );
+      if (!workspaceWritable()) {
+        note({
+          type: "recovery.failed",
+          summary: "Workspace is not writable; cannot apply repair",
+          severity: "warning",
+          metadata: {
+            provenance: "native_event",
+            code: "WORKSPACE_NOT_WRITABLE",
+            workspace: opts.workspace,
+          },
+        });
+        return block(
+          {
+            ...failure,
+            class: "permission",
+            recoverable: false,
+            symptom: "workspace_not_writable",
+            signature: `permission:workspace_not_writable:${failure.signature}`,
+          },
+          "workspace_not_writable",
+        );
+      }
       const repair = buildRepairContext({
         contract_id: opts.contract.goal_contract_id,
         contract_version: opts.contract.version,
         objective: opts.contract.objective,
         criteria: opts.contract.criteria.map((c) => c.description),
         failure,
-        evidence: collectWorkspaceRepairEvidence(
-          opts.workspace,
-          `${opts.session_id}-attempt-${promptAttempt}`,
-        ),
+        evidence: evidenceBefore,
         validation_command: failed ? failed.argv.join(" ") : commands.map((c) => c.argv.join(" ")).join(" && "),
         exit_code: failed?.exit_code ?? null,
         output_excerpt: [
@@ -330,7 +406,10 @@ export async function settleAuthorizedDelivery(opts: {
           .map((row) => `${row.id} exit=${row.exit_code} ${row.status}`)
           .join("; "),
         prior_attempts: signatures,
+        prior_outcomes: priorOutcomes,
+        strategy,
         constraints: opts.contract.constraints,
+        workspace_writable: true,
       });
       const promptPath = writeImmutablePrompt(
         opts.workspace,
@@ -338,14 +417,6 @@ export async function settleAuthorizedDelivery(opts: {
         promptAttempt,
         repair.text,
       );
-      appendRepairHistory(opts.workspace, opts.session_id, {
-        attempt: repairs + 1,
-        signature: failure.signature,
-        failure_class: failure.class,
-        continuation: "logical_resume",
-        prompt_path: promptPath,
-        at: new Date().toISOString(),
-      });
       note({
         type: "recovery.started",
         summary: `Logical resume attempt ${repairs + 1} for ${failure.class}`,
@@ -354,6 +425,8 @@ export async function settleAuthorizedDelivery(opts: {
           continuation: "logical_resume",
           native_resume: false,
           prompt_path: promptPath,
+          strategy,
+          workspace_hash: evidenceBefore.workspace_hash,
         },
       });
       opts.db.transitionMso({
@@ -371,11 +444,90 @@ export async function settleAuthorizedDelivery(opts: {
         reason: "repair_dispatched",
       });
       opts.write(
-        `${formatSessionTransitionUi("DELEGATING")} (reparo ${repairs + 1}, mesma sessão, invocação nova)`,
+        `${formatSessionTransitionUi("DELEGATING")} (reparo ${repairs + 1}, strategy=${strategy}, mesma sessão, invocação nova)`,
       );
       exec = await opts.execute_repair(repair.text);
       const entry = opts.record_ledger(exec);
       ledgerId = entry.entry_id;
+      const evidenceAfter = collectWorkspaceRepairEvidence(
+        opts.workspace,
+        `${opts.session_id}-attempt-${promptAttempt}-after`,
+      );
+      const effect = detectRepairEffect({
+        before: evidenceBefore,
+        after: evidenceAfter,
+        // Persistence is decided on the next validation; here only workspace effect.
+        failure_persists: false,
+      });
+      lastOutcome = effect.outcome;
+      const record: RepairAttemptRecord = {
+        attempt: repairs + 1,
+        outcome: effect.outcome,
+        strategy,
+        hash_before: evidenceBefore.workspace_hash,
+        hash_after: evidenceAfter.workspace_hash,
+        signature: failure.signature,
+        at: new Date().toISOString(),
+      };
+      priorOutcomes.push(record);
+      appendRepairHistory(opts.workspace, opts.session_id, {
+        attempt: record.attempt,
+        signature: failure.signature,
+        failure_class: failure.class,
+        continuation: "logical_resume",
+        prompt_path: promptPath,
+        at: record.at,
+        outcome: effect.outcome,
+        strategy,
+        workspace_hash_before: evidenceBefore.workspace_hash,
+        workspace_hash_after: evidenceAfter.workspace_hash,
+      });
+      if (effect.outcome === "REPAIR_NO_EFFECT") {
+        note({
+          type: "recovery.no_effect",
+          summary: `REPAIR_NO_EFFECT on attempt ${repairs + 1}`,
+          severity: "warning",
+          metadata: {
+            provenance: "native_event",
+            code: "REPAIR_NO_EFFECT",
+            detail: effect.detail,
+            strategy,
+            workspace_hash: evidenceBefore.workspace_hash,
+          },
+        });
+        const previousStrategy: RepairStrategyId = strategy;
+        const adapted: RepairStrategyId = nextRepairStrategy(strategy, effect.outcome);
+        strategy = adapted;
+        if (adapted !== previousStrategy) {
+          note({
+            type: "recovery.strategy_updated",
+            summary: `Repair strategy ${previousStrategy} → ${adapted}`,
+            metadata: {
+              provenance: "native_event",
+              from: previousStrategy,
+              to: adapted,
+              reason: "REPAIR_NO_EFFECT",
+            },
+          });
+          opts.write(`Estratégia de reparo actualizada: ${previousStrategy} → ${adapted}`);
+        }
+      } else if (effect.outcome === "REPAIR_SAME_ERROR" || effect.outcome === "REPAIR_UNRELATED") {
+        const previousStrategy: RepairStrategyId = strategy;
+        const adapted: RepairStrategyId = nextRepairStrategy(strategy, effect.outcome);
+        strategy = adapted;
+        if (adapted !== previousStrategy) {
+          note({
+            type: "recovery.strategy_updated",
+            summary: `Repair strategy ${previousStrategy} → ${adapted}`,
+            metadata: {
+              provenance: "native_event",
+              from: previousStrategy,
+              to: adapted,
+              reason: effect.outcome,
+            },
+          });
+        }
+      }
       opts.db.transitionMso({
         session_id: opts.session_id,
         to: "VALIDATING",

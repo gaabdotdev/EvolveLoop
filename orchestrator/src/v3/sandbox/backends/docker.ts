@@ -1,21 +1,18 @@
 /**
  * EvolveLoop V6.2 — M04: Docker Sandbox Backend.
+ * V6.4 Recovery Reliability: controlled lifecycle without premature --rm.
  *
- * Implements `SandboxBackend` with hardened local container isolation:
- * - Non-root execution (`--user 65534:65534` by default)
- * - `--cap-drop=ALL`
- * - `--security-opt=no-new-privileges`
- * - `--read-only` root filesystem + bounded `--tmpfs /tmp:rw,noexec,nosuid,size=64m`
- * - Resource limits (`--cpus`, `--memory`, `--pids-limit`)
- * - `--network none` by default (network disabled unless explicitly allowed by policy)
- * - Explicit mount of isolated workspace ONLY (never HOME, never docker.sock, never host secrets)
- * - Workspace is mounted at /workspace. Host paths inside argv that point into that
- *   workspace are rewritten, because a same-path bind does not land in Alpine.
- * - Fail-closed when Docker daemon is unavailable (NO silent host fallback)
+ * Flow: create → start/attach → collect exit+logs → persist evidence → rm.
+ * Hardening is unchanged: non-root, cap-drop=ALL, read-only root, network none,
+ * no docker.sock, workspace-only mount.
  */
 
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type {
+  DockerExecEvidence,
   SandboxAvailability,
   SandboxBackend,
   SandboxExecRequest,
@@ -71,6 +68,10 @@ export function rewriteWorkspaceArgv(argv: string[], workspace: string | undefin
   });
 }
 
+/**
+ * Hardened args for `docker create` (no --rm). Callers must remove the
+ * container after evidence collection.
+ */
 export function buildHardenedDockerArgs(
   request: SandboxExecRequest,
   opts: DockerSandboxOptions = {},
@@ -83,8 +84,7 @@ export function buildHardenedDockerArgs(
   const network = opts.networkMode ?? "none";
 
   const args: string[] = [
-    "run",
-    "--rm",
+    "create",
     "--init",
     "--user",
     user,
@@ -103,16 +103,12 @@ export function buildHardenedDockerArgs(
     network,
   ];
 
-  // Mount isolated workspace ONLY (never /var/run/docker.sock, never HOME).
-  // Destination is /workspace, not the host path: a same-path bind does not
-  // appear inside Alpine, and --tmpfs /tmp would hide a workspace under /tmp.
   const workspace = resolveDockerWorkspace(request);
   if (workspace) {
     const mode = opts.readOnlyWorkspace ? "ro" : "rw";
     args.push("-v", `${workspace}:/workspace:${mode}`, "-w", "/workspace");
   }
 
-  // Forward only safe explicit env vars (NEVER host secrets or credentials)
   if (request.env) {
     for (const [k, v] of Object.entries(request.env)) {
       if (/(SECRET|TOKEN|API_KEY|PASSWORD|CREDENTIAL)/i.test(k)) {
@@ -124,17 +120,58 @@ export function buildHardenedDockerArgs(
 
   args.push(image, ...rewriteWorkspaceArgv(request.argv, workspace));
 
-  // Defense-in-depth invariant check
   for (const a of args) {
-    if (
-      FORBIDDEN_DOCKER_ARGS.has(a) ||
-      a.includes("docker.sock")
-    ) {
+    if (FORBIDDEN_DOCKER_ARGS.has(a) || a.includes("docker.sock")) {
       throw new Error(`Forbidden insecure Docker argument detected: ${a}`);
     }
   }
 
   return args;
+}
+
+function dockerSync(args: string[], timeoutMs = 15_000): { status: number | null; stdout: string; stderr: string } {
+  const run = spawnSync("docker", args, { encoding: "utf8", timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 });
+  return {
+    status: run.status,
+    stdout: run.stdout ?? "",
+    stderr: run.stderr ?? "",
+  };
+}
+
+function resolveImageDigest(image: string): string | null {
+  const inspected = dockerSync(
+    ["image", "inspect", "--format", "{{index .RepoDigests 0}}|{{.Id}}", image],
+    8_000,
+  );
+  if (inspected.status !== 0) return null;
+  const raw = inspected.stdout.trim();
+  const [digest, id] = raw.split("|");
+  if (digest && digest.startsWith("sha256:")) return digest;
+  if (id && id.startsWith("sha256:")) return id;
+  return digest || id || null;
+}
+
+function persistStream(
+  workspace: string | undefined,
+  containerId: string,
+  kind: "stdout" | "stderr",
+  body: string,
+): string | null {
+  if (!workspace) return null;
+  try {
+    const dir = join(workspace, ".evolveloop", "docker-evidence", containerId.slice(0, 12));
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${kind}.log`);
+    writeFileSync(file, body, "utf-8");
+    return `artifact://docker/${containerId.slice(0, 12)}/${kind}`;
+  } catch {
+    return null;
+  }
+}
+
+function workspaceHashHint(workspace: string | undefined): string | null {
+  if (!workspace) return null;
+  return createHash("sha256").update(workspace).digest("hex");
 }
 
 export class DockerSandboxBackend implements SandboxBackend {
@@ -182,6 +219,7 @@ export class DockerSandboxBackend implements SandboxBackend {
       version_hint: `Docker ${serverVer || ver.stdout.trim()}`,
       notes: [
         "Hardened container isolation: non-root, --cap-drop=ALL, --security-opt=no-new-privileges, --read-only, --network none",
+        "Lifecycle: create → collect evidence → controlled rm (no premature --rm)",
       ],
     };
   }
@@ -204,32 +242,55 @@ export class DockerSandboxBackend implements SandboxBackend {
       };
     }
 
-    // Default image user is nobody (65534). A mode 0700 workspace owned by the
-    // host user is not traversable by nobody, so a non-root host uid is used
-    // unless the caller set opts.user. The rest of the host stays unmounted.
     const hostUid = typeof process.getuid === "function" ? process.getuid() : undefined;
     const hostGid = typeof process.getgid === "function" ? process.getgid() : undefined;
     const runtimeUser =
       this.opts.user ??
       (hostUid && hostGid && hostUid !== 0 ? `${hostUid}:${hostGid}` : undefined);
-    const dockerArgs = buildHardenedDockerArgs(request, {
+    const createArgs = buildHardenedDockerArgs(request, {
       ...this.opts,
       ...(runtimeUser ? { user: runtimeUser } : {}),
     });
+    const image = this.opts.image ?? process.env.EVOLVELOOP_DOCKER_IMAGE ?? "alpine:3.20";
+    const workspace = resolveDockerWorkspace(request);
     const timeoutMs = this.opts.timeoutMs ?? 30_000;
-    const started = Date.now();
+    const startedAt = new Date().toISOString();
+    const startedMs = Date.now();
+    const command = request.argv.join(" ");
+
+    const created = dockerSync(createArgs, 20_000);
+    const containerId = created.stdout.trim();
+    if (created.status !== 0 || !/^[a-f0-9]{12,64}$/i.test(containerId)) {
+      return {
+        kind: "SandboxExecResult",
+        backend_id: "docker",
+        exit_code: null,
+        signal: null,
+        stdout: created.stdout,
+        stderr: created.stderr || "docker_create_failed",
+        timed_out: false,
+        duration_ms: Date.now() - startedMs,
+        blocked: true,
+        block_reason: "docker_create_failed",
+        limitations: [created.stderr.slice(0, 400)],
+      };
+    }
+
+    const imageDigest = resolveImageDigest(image);
 
     return new Promise<SandboxExecResult>((resolve) => {
-      const child = spawn("docker", dockerArgs, {
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-
       let stdout = "";
       let stderr = "";
       let timedOut = false;
+      let settled = false;
+
+      const child = spawn("docker", ["start", "-a", containerId], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
 
       const timer = setTimeout(() => {
         timedOut = true;
+        dockerSync(["kill", containerId], 5_000);
         child.kill("SIGKILL");
       }, timeoutMs);
 
@@ -240,29 +301,109 @@ export class DockerSandboxBackend implements SandboxBackend {
         stderr += chunk.toString("utf8");
       });
 
-      if (request.stdin) {
-        child.stdin?.write(request.stdin);
-      }
-      child.stdin?.end();
-
-      child.on("close", (code, signal) => {
+      const finish = (signal: NodeJS.Signals | null) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        const finishedAt = new Date().toISOString();
+        const durationMs = Date.now() - startedMs;
+
+        const inspect = dockerSync(
+          [
+            "inspect",
+            "--format",
+            "{{.State.ExitCode}}|{{.State.Status}}|{{.State.Error}}",
+            containerId,
+          ],
+          8_000,
+        );
+        let exitCode: number | null = null;
+        let status = timedOut ? "timeout" : "unknown";
+        if (inspect.status === 0) {
+          const [codeRaw, stateStatus] = inspect.stdout.trim().split("|");
+          const parsed = Number.parseInt(codeRaw ?? "", 10);
+          if (Number.isFinite(parsed)) exitCode = parsed;
+          status = timedOut ? "timeout" : (stateStatus || "exited");
+        }
+
+        const stdoutRef = persistStream(workspace, containerId, "stdout", stdout);
+        const stderrRef = persistStream(workspace, containerId, "stderr", stderr);
+
+        let cleanupStatus: DockerExecEvidence["cleanup_status"] = "completed";
+        const rm = dockerSync(["rm", "-f", containerId], 8_000);
+        if (rm.status !== 0) cleanupStatus = "failed";
+
+        const evidence: DockerExecEvidence = {
+          container_id: containerId,
+          image_digest: imageDigest,
+          command,
+          exit_code: exitCode,
+          status,
+          stdout_ref: stdoutRef,
+          stderr_ref: stderrRef,
+          workspace_id: workspace ?? null,
+          workspace_hash: workspaceHashHint(workspace),
+          started_at: startedAt,
+          finished_at: finishedAt,
+          duration_ms: durationMs,
+          cleanup_status: cleanupStatus,
+        };
+
+        if (workspace) {
+          try {
+            const dir = join(workspace, ".evolveloop", "docker-evidence", containerId.slice(0, 12));
+            mkdirSync(dir, { recursive: true });
+            const path = join(dir, "evidence.json");
+            writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, "utf-8");
+            evidence.evidence_path = path;
+          } catch {
+            if (cleanupStatus === "completed") evidence.cleanup_status = "partial";
+          }
+        }
+
         resolve({
           kind: "SandboxExecResult",
           backend_id: "docker",
-          exit_code: code,
+          exit_code: exitCode,
           signal,
           stdout,
           stderr,
           timed_out: timedOut,
-          duration_ms: Date.now() - started,
+          duration_ms: durationMs,
           pid: child.pid,
-          limitations: [],
+          limitations: timedOut ? ["container_timed_out"] : [],
+          docker_evidence: evidence,
         });
+      };
+
+      child.on("close", (_code, signal) => {
+        finish(signal);
       });
 
       child.on("error", (err) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        const finishedAt = new Date().toISOString();
+        const durationMs = Date.now() - startedMs;
+        const stdoutRef = persistStream(workspace, containerId, "stdout", stdout);
+        const stderrRef = persistStream(workspace, containerId, "stderr", `${stderr}\n${err.message}`);
+        dockerSync(["rm", "-f", containerId], 8_000);
+        const evidence: DockerExecEvidence = {
+          container_id: containerId,
+          image_digest: imageDigest,
+          command,
+          exit_code: null,
+          status: "failed",
+          stdout_ref: stdoutRef,
+          stderr_ref: stderrRef,
+          workspace_id: workspace ?? null,
+          workspace_hash: workspaceHashHint(workspace),
+          started_at: startedAt,
+          finished_at: finishedAt,
+          duration_ms: durationMs,
+          cleanup_status: "completed",
+        };
         resolve({
           kind: "SandboxExecResult",
           backend_id: "docker",
@@ -271,10 +412,11 @@ export class DockerSandboxBackend implements SandboxBackend {
           stdout,
           stderr: err.message,
           timed_out: timedOut,
-          duration_ms: Date.now() - started,
+          duration_ms: durationMs,
           blocked: true,
           block_reason: `docker_spawn_error:${err.message}`,
           limitations: [],
+          docker_evidence: evidence,
         });
       });
     });

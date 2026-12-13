@@ -9,6 +9,11 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { ClassifiedFailure } from "./classify.js";
+import {
+  loadUntrackedExcerpts,
+  type RepairAttemptRecord,
+  type RepairStrategyId,
+} from "./repair-effect.js";
 
 export interface RepairContext {
   contract_id: string;
@@ -35,6 +40,7 @@ export interface RepairContext {
   hypothesis: string;
   constraints: string[];
   continuation: "logical_resume";
+  strategy: RepairStrategyId;
   text: string;
 }
 
@@ -176,9 +182,17 @@ export function collectWorkspaceRepairEvidence(workspace: string, label: string)
   const storedDiff = diffTruncated ? rawDiff.slice(0, DIFF_STORE_CAP) : rawDiff;
 
   const porcelain = git(workspace, ["status", "--porcelain"]);
-  const untracked = (porcelain.status === 0 ? porcelain.stdout : "")
+  // Ignore EvolveLoop's own evidence store so collecting a snapshot does not
+  // look like a user workspace change on the next collect.
+  const porcelainLines = (porcelain.status === 0 ? porcelain.stdout : "")
     .split("\n")
     .map((line) => line.trimEnd())
+    .filter(Boolean)
+    .filter((line) => {
+      const path = line.slice(3).trim();
+      return path !== ".evolveloop" && !path.startsWith(".evolveloop/");
+    });
+  const untracked = porcelainLines
     .filter((line) => line.startsWith("?? "))
     .map((line) => line.slice(3).trim())
     .filter(Boolean)
@@ -186,7 +200,7 @@ export function collectWorkspaceRepairEvidence(workspace: string, label: string)
 
   const headSha = head.stdout.trim();
   const artifacts = snapshotUntracked(workspace, label, untracked);
-  const statusText = porcelain.status === 0 ? porcelain.stdout : "";
+  const statusText = porcelainLines.join("\n");
   const hasher = createHash("sha256");
   hasher.update(resolve(workspace)).update("\0").update(headSha).update("\0").update(storedDiff).update("\0").update(statusText);
   for (const artifact of artifacts) {
@@ -246,10 +260,14 @@ export function buildRepairContext(input: {
   output_excerpt?: string;
   test_results?: string;
   prior_attempts: string[];
+  prior_outcomes?: RepairAttemptRecord[];
+  strategy?: RepairStrategyId;
   constraints?: string[];
+  workspace_writable?: boolean;
 }): RepairContext {
   const findings = input.failure.evidence.slice(0, 6);
   const evidence = input.evidence;
+  const strategy: RepairStrategyId = input.strategy ?? "baseline";
   const diff = clip(evidence?.diff_excerpt || input.diff_excerpt || "");
   const output = clip(input.output_excerpt ?? "");
   const command = input.validation_command ?? "(none recorded)";
@@ -257,9 +275,17 @@ export function buildRepairContext(input: {
   const affected = evidence?.affected ?? [];
   const hashKind = evidence?.workspace_hash_kind ?? "unavailable";
   const hash = evidence?.workspace_hash ?? null;
+  const includeSource =
+    strategy === "include_source_excerpt" ||
+    strategy === "include_assertion_and_source" ||
+    strategy === "rebuild_context_with_permissions";
+  const sourceExcerpts =
+    includeSource && evidence ? loadUntrackedExcerpts(evidence) : [];
+
   const lines = [
     "Repair instruction for the same EvolveLoop session. The previous prompt is unchanged.",
     `Continuation: logical_resume. This is a new invocation, not a native provider resume.`,
+    `Repair strategy: ${strategy}`,
     `Contract: ${input.contract_id} version ${input.contract_version}`,
     `Objective: ${clip(input.objective, 500)}`,
     `Failure class: ${input.failure.class}`,
@@ -295,9 +321,37 @@ export function buildRepairContext(input: {
     input.prior_attempts.length
       ? `Prior attempt signatures: ${input.prior_attempts.join(", ")}`
       : "Prior attempt signatures: (none)",
+    ...(input.prior_outcomes?.length
+      ? [
+          "Prior repair outcomes:",
+          ...input.prior_outcomes.map(
+            (row) =>
+              `- attempt ${row.attempt}: ${row.outcome} strategy=${row.strategy} hash_before=${row.hash_before?.slice(0, 12) ?? "null"} hash_after=${row.hash_after?.slice(0, 12) ?? "null"}`,
+          ),
+        ]
+      : []),
+    ...(sourceExcerpts.length
+      ? [
+          "Source excerpts from recoverable untracked snapshots (edit these files in the workspace):",
+          ...sourceExcerpts,
+        ]
+      : []),
+    ...(strategy === "include_assertion_and_source" ||
+    strategy === "rebuild_context_with_permissions"
+      ? [
+          "Exact assertion context is in the output excerpt above. Apply one fs.write or fs.patch to the failing source so expected and actual match.",
+        ]
+      : []),
+    ...(strategy === "rebuild_context_with_permissions"
+      ? [
+          `Workspace write access: ${input.workspace_writable === false ? "UNAVAILABLE — report REPAIR_NO_EFFECT if you cannot write" : "available via fs.write / fs.patch"}`,
+          "Re-read the failing file with fs.read, then overwrite the incorrect implementation. Do not only describe the fix.",
+        ]
+      : []),
     "Change only what the finding requires. Do not rewrite unrelated files.",
     "When the output shows an assertion, edit that file with one fs.write or fs.patch. A test failure is not a missing file.",
-    "Read the diff reference in this workspace. Do not expect the repository body in this prompt.",
+    "A reply without a workspace change is REPAIR_NO_EFFECT. You must modify the failing source.",
+    "Read the diff reference and snapshot refs in this workspace. Do not expect the full repository body in this prompt.",
   ];
   return {
     contract_id: input.contract_id,
@@ -319,6 +373,7 @@ export function buildRepairContext(input: {
     hypothesis: input.failure.hypothesis,
     constraints: input.constraints ?? [],
     continuation: "logical_resume",
+    strategy,
     text: lines.join("\n"),
   };
 }

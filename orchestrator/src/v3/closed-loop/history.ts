@@ -12,6 +12,10 @@ export interface RepairHistoryEntry {
   continuation: "logical_resume";
   prompt_path: string;
   at: string;
+  outcome?: string;
+  strategy?: string;
+  workspace_hash_before?: string | null;
+  workspace_hash_after?: string | null;
 }
 
 function historyPath(workspace: string, sessionId: string): string {

@@ -75,6 +75,8 @@ export const EXECUTION_EVENT_TYPES = [
   "recovery.started",
   "recovery.completed",
   "recovery.failed",
+  "recovery.no_effect",
+  "recovery.strategy_updated",
   "attention.required",
   "approval.requested",
   "approval.accepted",
