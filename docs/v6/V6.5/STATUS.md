@@ -17,10 +17,15 @@
 - Smart routing complexity + token kinds
 - CLI surfaces + TUI ModeBar + `/chat` `/build`
 
+## Demonstrações locais (2026-12-18)
+
+- `/tmp/v65-smoke`: brief → chat → BUILD handoff → `build start` dry_run → MSO `DELEGATING`
+- StockFlow dry_run: handoff+build ok em ~703 ms
+- Chat live Ollama `qwen3:8b`: resposta coerente sobre Build Brief; execução `RUNNING` preservada em background enquanto modo voltou a CHAT
+
 ## Ainda parcial / aberto
 
-- Benchmarks reais TaskFlow/StockFlow/DevPulse
-- Dashboard streaming dedicado de eventos V65 (reutiliza ExecutionLive)
+- Benchmarks **live** TaskFlow/StockFlow/DevPulse (com verificação ACCEPTED)
 - Reconciliation Docker completa no resume
 - Suíte baseline: 4 falhas ambientais no host desta corrida
 - Wiring TUI journey completo Chat-first (ainda coexiste com intent/grill)
