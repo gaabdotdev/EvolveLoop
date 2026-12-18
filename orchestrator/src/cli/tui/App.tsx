@@ -94,6 +94,12 @@ import { colorEnabled } from "../../v3/evolve-shell/colors.js";
 import { hydrateHarnessConsentFromConfig } from "../../v3/security/harness-consent.js";
 import type { EvolveShellResult } from "../../v3/evolve-shell/repl.js";
 import { shortObjectiveTitle } from "./goal-display.js";
+import { InteractionModeBar } from "./InteractionModeBar.js";
+import {
+  getOrCreateSession,
+  requestModeTransition,
+} from "../../v65/mode-controller.js";
+import { loadBriefHead } from "../../v65/build-brief/store.js";
 
 type Phase =
   | "provider"
@@ -486,6 +492,26 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
       }
       if (cmd === "diff") {
         appendSystem(runSlashHandler("diff", { workspace }).message);
+        return;
+      }
+      if (cmd === "chat" || cmd === "build") {
+        const target = cmd === "chat" ? "CHAT" : "BUILD";
+        const result = requestModeTransition(
+          workspace,
+          {
+            target,
+            reason: `slash_/${cmd}`,
+            requested_by: "user",
+            force: slashArgs.includes("--force"),
+          },
+          { operatorConfirmed: true },
+        );
+        appendSystem(
+          result.ok
+            ? runSlashHandler(cmd).message + ` → ${result.message}`
+            : `Handoff ${target} recusado: ${result.message}`,
+        );
+        setFooterTick((n) => n + 1);
         return;
       }
       if (cmd === "plan") {
@@ -923,12 +949,36 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
       ? shortObjectiveTitle(sessionSnap.latest_contract.objective)
       : undefined);
 
+  const v65Session = useMemo(() => {
+    try {
+      return getOrCreateSession(workspace);
+    } catch {
+      return null;
+    }
+  }, [workspace, phase, footerTick]);
+  const v65BriefName = useMemo(() => {
+    try {
+      return loadBriefHead(workspace)?.project.name;
+    } catch {
+      return undefined;
+    }
+  }, [workspace, footerTick]);
+
   return (
     <Box flexDirection="column" width="100%">
       {layout.degradation_notice ? (
         <Box marginBottom={0}>
           <Text color="yellow">AVISO: {layout.degradation_notice}</Text>
         </Box>
+      ) : null}
+
+      {v65Session && (phase === "ready" || phase === "busy") ? (
+        <InteractionModeBar
+          mode={v65Session.interaction_mode}
+          executionState={v65Session.execution_state}
+          projectName={v65BriefName ?? footerTask}
+          autonomy={v65Session.autonomy_profile}
+        />
       ) : null}
 
       {bannerText && !layout.narrow && !layout.short_height ? (

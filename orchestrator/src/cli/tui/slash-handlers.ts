@@ -36,7 +36,9 @@ export type SlashHandlerResult =
   | { command: "pause"; message: string; action: "pause" }
   | { command: "cancel"; message: string; action: "cancel"; destructive: true }
   | { command: "delivery"; message: string; body: string }
-  | { command: "history"; message: string; body: string };
+  | { command: "history"; message: string; body: string }
+  | { command: "chat"; message: string; action: "chat" }
+  | { command: "build"; message: string; action: "build" };
 
 export function gitDiffStatForSlash(workspace: string): string {
   const r = spawnSync("git", ["diff", "--stat"], {
@@ -280,6 +282,20 @@ export function runSlashHandler(
   if (command === "delivery") {
     const body = formatSlashDelivery(opts?.delivery);
     return { command: "delivery", message: body, body };
+  }
+  if (command === "chat") {
+    return {
+      command: "chat",
+      message: "Modo CHAT — discutir e especificar (sem mutação).",
+      action: "chat",
+    };
+  }
+  if (command === "build") {
+    return {
+      command: "build",
+      message: "Pedido de handoff para BUILD (Mode Controller valida o Brief).",
+      action: "build",
+    };
   }
   const body = formatSlashStatus(opts?.status ?? {});
   return { command: "status", message: body, body };

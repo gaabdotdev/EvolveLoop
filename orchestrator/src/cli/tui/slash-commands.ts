@@ -15,13 +15,17 @@ export type SlashCommandId =
   | "pause"
   | "cancel"
   | "delivery"
-  | "history";
+  | "history"
+  | "chat"
+  | "build";
 
 export const SLASH_COMMANDS: ReadonlyArray<{
   id: SlashCommandId;
   label: string;
   hint: string;
 }> = [
+  { id: "chat", label: "/chat", hint: "Modo CHAT (V6.5) — pensar/especificar" },
+  { id: "build", label: "/build", hint: "Modo BUILD (V6.5) — handoff implementação" },
   { id: "plan", label: "/plan", hint: "Mostrar Plan da Task" },
   { id: "approvals", label: "/approvals", hint: "Fila Approval pendente" },
   { id: "agents", label: "/agents", hint: "Agents no contexto (ou CLI)" },

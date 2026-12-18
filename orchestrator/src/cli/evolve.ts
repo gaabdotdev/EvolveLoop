@@ -111,6 +111,7 @@ import { handleDeliverySurface } from "./delivery-surface.js";
 import { handleWorkSurface } from "./work-surface.js";
 import { handleV64Surface } from "./v64-surface.js";
 import { handleModeSurface } from "./mode-surface.js";
+import { handleV65Surface, V65_USAGE_GROUPS } from "../v65/index.js";
 import {
   getJourneyPause,
   resumeJourneyTask,
@@ -258,6 +259,22 @@ async function main() {
     // V4.1 P1 — product agents surface (list/inspect/attach/logs) before legacy JSON paths
     if (args.group === "agents") {
       const surface = handleAgentsSurface(args, { printJson: print });
+      if (surface.handled) {
+        if (surface.exitCode != null) process.exitCode = surface.exitCode;
+        return;
+      }
+    }
+    // V6.5 — conversational CHAT/BUILD surface
+    if (
+      (V65_USAGE_GROUPS as readonly string[]).includes(args.group) ||
+      args.group === "v65" ||
+      (args.group === "mode" &&
+        (args.command === "chat" || args.command === "build")) ||
+      (args.group === "status" && args.command === "v65") ||
+      (args.group === "resume" && args.command === "v65") ||
+      (args.group === "inspect" && args.command === "v65")
+    ) {
+      const surface = await handleV65Surface(args, { printJson: print, argv });
       if (surface.handled) {
         if (surface.exitCode != null) process.exitCode = surface.exitCode;
         return;
