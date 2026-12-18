@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { updateBrief, getOrCreateBrief } from "../../src/v65/build-brief/store.js";
 import { provenanced } from "../../src/v65/build-brief/schema.js";
-import { startBuild } from "../../src/v65/build/runtime.js";
-import { createAuthorizedBuildExecutor } from "../../src/v65/build/authorized-bridge.js";
+import { startBuild } from "../../src/v65/build-runtime/runtime.js";
+import { createAuthorizedBuildExecutor } from "../../src/v65/build-runtime/authorized-bridge.js";
 
 const dirs: string[] = [];
 afterEach(() => {

@@ -8,14 +8,14 @@ import {
   assertProfileChangeAllowed,
   resolveAutonomyPolicy,
 } from "../autonomy/profiles.js";
-import { startBuild } from "../build/runtime.js";
-import { createAuthorizedBuildExecutor } from "../build/authorized-bridge.js";
+import { startBuild } from "../build-runtime/runtime.js";
+import { createAuthorizedBuildExecutor } from "../build-runtime/authorized-bridge.js";
 import {
   inspectBuild,
   pauseBuild,
   resumeBuild,
   stopBuild,
-} from "../build/control.js";
+} from "../build-runtime/control.js";
 import { loadBriefHead, updateBrief, getOrCreateBrief } from "../build-brief/store.js";
 import { validateBuildBrief } from "../build-brief/validate.js";
 import { processChatTurn } from "../chat/runtime.js";

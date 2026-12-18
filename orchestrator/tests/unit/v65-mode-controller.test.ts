@@ -13,12 +13,12 @@ import { provenanced } from "../../src/v65/build-brief/schema.js";
 import { assertProfileChangeAllowed } from "../../src/v65/autonomy/profiles.js";
 import { executeChatTool } from "../../src/v65/chat/tools.js";
 import { processChatTurn } from "../../src/v65/chat/runtime.js";
-import { startBuild } from "../../src/v65/build/runtime.js";
+import { startBuild } from "../../src/v65/build-runtime/runtime.js";
 import { recordTaskEvidence, evidenceForExecution } from "../../src/v65/evidence/center.js";
 import { recordAgentClaim, queryFacts, learnFromVerifiedEvidence } from "../../src/v65/project-context/engine.js";
 import { assessSessionRestore, loadChatHistory, writeCheckpoint } from "../../src/v65/session/continuity.js";
 import { assessTaskComplexity, recordTokenUsage } from "../../src/v65/routing/complexity.js";
-import { pauseBuild, resumeBuild, stopBuild } from "../../src/v65/build/control.js";
+import { pauseBuild, resumeBuild, stopBuild } from "../../src/v65/build-runtime/control.js";
 
 const dirs: string[] = [];
 
