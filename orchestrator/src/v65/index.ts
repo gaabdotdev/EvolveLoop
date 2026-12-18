@@ -15,6 +15,7 @@ export * from "./project-context/engine.js";
 export * from "./session/continuity.js";
 export * from "./chat/tools.js";
 export * from "./chat/runtime.js";
+export * from "./chat/provider.js";
 export * from "./build-runtime/control.js";
 export * from "./build-runtime/runtime.js";
 export * from "./build-runtime/authorized-bridge.js";

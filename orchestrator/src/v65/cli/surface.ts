@@ -18,7 +18,7 @@ import {
 } from "../build-runtime/control.js";
 import { loadBriefHead, updateBrief, getOrCreateBrief } from "../build-brief/store.js";
 import { validateBuildBrief } from "../build-brief/validate.js";
-import { processChatTurn } from "../chat/runtime.js";
+import { processChatTurn, processChatTurnLive } from "../chat/runtime.js";
 import {
   evidenceForExecution,
   loadEvidenceIndex,
@@ -90,11 +90,18 @@ export async function handleV65Surface(
       { target: "CHAT", reason: "evolve_chat", requested_by: "user" },
       { operatorConfirmed: true },
     );
-    const turn = processChatTurn({
-      workspace,
-      userMessage: text,
-      assistantMessage: args.reply,
-    });
+    const live = args.live === "1" || args.live === "true";
+    const turn = live
+      ? await processChatTurnLive({
+          workspace,
+          userMessage: text,
+          assistantMessage: args.reply,
+        })
+      : processChatTurn({
+          workspace,
+          userMessage: text,
+          assistantMessage: args.reply,
+        });
     out(turn);
     return { handled: true, exitCode: 0 };
   }

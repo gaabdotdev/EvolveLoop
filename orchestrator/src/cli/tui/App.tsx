@@ -95,6 +95,7 @@ import { hydrateHarnessConsentFromConfig } from "../../v3/security/harness-conse
 import type { EvolveShellResult } from "../../v3/evolve-shell/repl.js";
 import { shortObjectiveTitle } from "./goal-display.js";
 import { InteractionModeBar } from "./InteractionModeBar.js";
+import { V65EventFeed } from "./V65EventFeed.js";
 import {
   getOrCreateSession,
   requestModeTransition,
@@ -1042,12 +1043,15 @@ export function EvolveInkApp({ workspace: wsIn, onDone }: InkAppProps): React.Re
         ) : null}
 
         {phase === "busy" ? (
-          <ExecutionLive
-            activity={activity}
-            task_label={footerTask}
-            show_technical={false}
-            narrow={layout.narrow}
-          />
+          <Box flexDirection="column">
+            <ExecutionLive
+              activity={activity}
+              task_label={footerTask}
+              show_technical={false}
+              narrow={layout.narrow}
+            />
+            <V65EventFeed workspace={workspace} narrow={layout.narrow} />
+          </Box>
         ) : null}
 
         {phase === "delivery" && delivery ? (
