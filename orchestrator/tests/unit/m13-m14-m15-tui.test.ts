@@ -116,6 +116,8 @@ describe("M14 — slash commands operacionais", () => {
 
   it("parseia slash session + jornada", () => {
     expect(SLASH_COMMANDS.map((c) => c.id)).toEqual([
+      "chat",
+      "build",
       "plan",
       "approvals",
       "agents",
@@ -129,6 +131,8 @@ describe("M14 — slash commands operacionais", () => {
       "clear",
     ]);
     for (const id of [
+      "chat",
+      "build",
       "config",
       "diff",
       "status",

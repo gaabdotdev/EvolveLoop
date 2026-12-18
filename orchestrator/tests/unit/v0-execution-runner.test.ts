@@ -67,6 +67,35 @@ describe("V0 ExecutionRunner", () => {
     }
   });
 
+  it("allows .venv/bin python shim that realpaths to system interpreter", async () => {
+    mkdirSync(path.join(tmp, ".venv", "bin"), { recursive: true });
+    const shim = path.join(tmp, ".venv", "bin", "python");
+    symlinkSync("/usr/bin/true", shim);
+    const result = await runner.run({
+      argv: [shim],
+      cwd: tmp,
+      workspace_root: tmp,
+      timeout_ms: 3000,
+    });
+    expect(result.status).toBe("ok");
+    expect(result.exit_code).toBe(0);
+  });
+
+  it("still blocks non-venv argv0 symlink that escapes workspace", async () => {
+    const outsideBin = path.join(tmp, "bin");
+    mkdirSync(outsideBin, { recursive: true });
+    const shim = path.join(outsideBin, "tool");
+    symlinkSync("/usr/bin/true", shim);
+    const result = await runner.run({
+      argv: [shim],
+      cwd: tmp,
+      workspace_root: tmp,
+      timeout_ms: 3000,
+    });
+    expect(result.status).toBe("blocked");
+    expect(result.code).toMatch(/SYMLINK|ESCAPE|PATH/);
+  });
+
   it("times out and kills process group (SIGTERM→SIGKILL)", async () => {
     const result = await runner.run({
       argv: ["bash", "-lc", "sleep 30"],

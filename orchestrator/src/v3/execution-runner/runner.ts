@@ -249,10 +249,29 @@ function preparePaths(req: ExecutionRunnerRequest): { cwd: string; workspace: st
     const absBin = bin.startsWith("/") ? bin : resolve(cwd, bin);
     const inside = absBin === workspace || absBin.startsWith(workspace + sep);
     if (inside || !bin.startsWith("/")) {
-      assertWorkspacePath("argv0", absBin, workspace);
+      try {
+        assertWorkspacePath("argv0", absBin, workspace);
+      } catch (err) {
+        // Project venv shims (e.g. .venv/bin/python → /usr/bin/python3) live inside
+        // the workspace but realpath to a system interpreter. Allow only that pattern.
+        if (!isWorkspaceVenvShim(absBin, workspace)) {
+          throw err;
+        }
+      }
     }
   }
   return { cwd, workspace };
+}
+
+/** True when argv0 is under `<workspace>/.venv/bin/` (venv launcher shim). */
+function isWorkspaceVenvShim(absBin: string, workspaceRoot: string): boolean {
+  const root = safeRealpath(workspaceRoot);
+  const venvBin = join(root, ".venv", "bin") + sep;
+  const abs = resolve(absBin);
+  if (!(abs === join(root, ".venv", "bin") || abs.startsWith(venvBin))) {
+    return false;
+  }
+  return existsSync(abs);
 }
 
 export class ExecutionRunnerError extends Error {

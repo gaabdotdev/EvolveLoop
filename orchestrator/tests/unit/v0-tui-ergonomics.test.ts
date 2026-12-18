@@ -152,12 +152,13 @@ describe("slash commands", () => {
     expect(SLASH_COMMANDS.map((c) => c.id)).toContain("delivery");
   });
 
-  it("partial /c sugere cancel, clear e config", () => {
+  it("partial /c sugere cancel, chat, clear e config", () => {
     const p = parseSlashCommand("/c");
     expect(p.kind).toBe("partial");
     if (p.kind === "partial") {
       expect(p.matches.map((m) => m.id).sort()).toEqual([
         "cancel",
+        "chat",
         "clear",
         "config",
       ]);

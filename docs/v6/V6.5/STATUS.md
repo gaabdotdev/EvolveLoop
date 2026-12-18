@@ -16,20 +16,24 @@
 - Evidence Center COMPLETED/VERIFIED/ACCEPTED
 - Smart routing complexity + token kinds
 - CLI surfaces + TUI ModeBar + `/chat` `/build`
+- `listVerificationCommands` para pytest / Makefile (projectos Python)
+- ExecutionRunner: allowlist de shims `.venv/bin/*` (realpath sistema)
 
 ## Demonstrações locais (2026-12-18)
 
 - `/tmp/v65-smoke`: brief → chat → BUILD handoff → `build start` dry_run → MSO `DELEGATING`
 - StockFlow dry_run: handoff+build ok em ~703 ms
 - Chat live Ollama `qwen3:8b`: resposta coerente sobre Build Brief; execução `RUNNING` preservada em background enquanto modo voltou a CHAT
+- **StockFlow live:** Session `mso-84f38381-…` → **`TRUE-FULL-PASS` / `DELIVERY_ACCEPTED`** após reconcile (ver `BENCHMARK-REPORT.md`)
 
 ## Ainda parcial / aberto
 
-- Benchmarks **live** TaskFlow/StockFlow/DevPulse (com verificação ACCEPTED)
+- Benchmarks **live** TaskFlow / DevPulse
+- Happy-path auto-reconcile quando o pai `evolve` morre com harness órfão
 - Reconciliation Docker completa no resume
-- Suíte baseline: 4 falhas ambientais no host desta corrida
 - Wiring TUI journey completo Chat-first (ainda coexiste com intent/grill)
 
-## Testes V6.5
+## Testes
 
-`npx vitest run tests/unit/v65-*.test.ts` → 10 passed.
+- TUI slash/help (chat/build): 3 falhas corrigidas
+- `npx vitest run tests/unit/v65-*.test.ts` + runner venv-shim: a correr na Fase 8
