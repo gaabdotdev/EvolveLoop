@@ -7,8 +7,7 @@ export interface VerificationCommand {
   cwd?: string;
 }
 
-/** Commands the delivery gate will actually run. An empty list is not a pass. */
-export function listVerificationCommands(workspace: string): VerificationCommand[] {
+function npmVerificationCommands(workspace: string): VerificationCommand[] {
   const pkgPath = join(workspace, "package.json");
   if (!existsSync(pkgPath)) return [];
   let scripts: Record<string, string> = {};
@@ -32,4 +31,55 @@ export function listVerificationCommands(workspace: string): VerificationCommand
     cmds.push({ id: "test", argv: ["npm", "test"], cwd: workspace });
   }
   return cmds;
+}
+
+/**
+ * Python / Makefile projects (e.g. StockFlow): prefer project venv pytest, else make check.
+ * Only activated when there is no npm verification surface.
+ */
+function pythonOrMakeVerificationCommands(workspace: string): VerificationCommand[] {
+  const hasPytestIni = existsSync(join(workspace, "pytest.ini"));
+  const hasPyproject = existsSync(join(workspace, "pyproject.toml"));
+  const hasTestsDir = existsSync(join(workspace, "tests"));
+  const venvPytest = join(workspace, ".venv", "bin", "python");
+  const makefile = join(workspace, "Makefile");
+
+  if (hasPytestIni || hasPyproject || hasTestsDir) {
+    if (existsSync(venvPytest)) {
+      return [
+        {
+          id: "pytest",
+          argv: [venvPytest, "-m", "pytest"],
+          cwd: workspace,
+        },
+      ];
+    }
+    return [
+      {
+        id: "pytest",
+        argv: ["python3", "-m", "pytest"],
+        cwd: workspace,
+      },
+    ];
+  }
+
+  if (existsSync(makefile)) {
+    try {
+      const body = readFileSync(makefile, "utf-8");
+      if (/^check\s*:/m.test(body)) {
+        return [{ id: "make-check", argv: ["make", "check"], cwd: workspace }];
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return [];
+}
+
+/** Commands the delivery gate will actually run. An empty list is not a pass. */
+export function listVerificationCommands(workspace: string): VerificationCommand[] {
+  const npm = npmVerificationCommands(workspace);
+  if (npm.length > 0) return npm;
+  return pythonOrMakeVerificationCommands(workspace);
 }
